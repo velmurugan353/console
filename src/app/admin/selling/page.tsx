@@ -3,10 +3,12 @@
 import { Plus, Edit, Trash2, CheckCircle, Search, X, Filter, Download, Printer, ChevronDown, AlertTriangle, PenTool, ChevronUp, Upload, Zap, ShoppingCart, CreditCard, Banknote, History, Minus, Save, Image as ImageIcon, Box, Tag } from "lucide-react";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import Link from "next/link";
 import { getProducts, createProduct, updateProduct, deleteProduct, updateProductStock } from "@/services/products";
 import { recordSale } from "@/services/sales";
 import { Product, ProductCategory, ProductType, ProductStatus } from "@/types";
 import { SalesHistory } from "@/components/admin/SalesHistory";
+import { SalesAnalytics } from "@/components/admin/SalesAnalytics";
 
 interface CartItem {
     product: Product;
@@ -22,6 +24,14 @@ export default function SellingPage() {
     const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
     const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'upi'>('cash');
     const [currentView, setCurrentView] = useState<'terminal' | 'history'>('terminal');
+    const [customerInfo, setCustomerInfo] = useState({
+        name: "",
+        email: "",
+        phone: "",
+        gstin: ""
+    });
+    const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
+    const [lastSaleId, setLastSaleId] = useState<string | null>(null);
 
     // Master Control Modal State
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -102,6 +112,7 @@ export default function SellingPage() {
     };
 
     const completeSale = async () => {
+        if (cart.length === 0) return;
         try {
             for (const item of cart) {
                 const newStock = item.product.stock - item.quantity;
@@ -114,20 +125,39 @@ export default function SellingPage() {
                 product_name: item.product.name,
                 quantity: item.quantity,
                 price: item.product.price,
-                total: item.product.price * item.quantity
+                total: item.product.price * item.quantity,
+                subtotal: Math.round((item.product.price * item.quantity) / 1.18),
+                tax: Math.round((item.product.price * item.quantity) - ((item.product.price * item.quantity) / 1.18))
             }));
 
-            await recordSale({
+            const subtotal = Math.round(finalTotal / 1.18);
+            const tax_amount = finalTotal - subtotal;
+
+            const saleId = await recordSale({
                 items: saleItems,
                 total_amount: finalTotal,
+                subtotal,
+                tax_amount,
                 payment_method: paymentMethod,
+                customer_name: customerInfo.name || 'Walk-in Customer',
+                customer_email: customerInfo.email,
+                customer_phone: customerInfo.phone,
+                customer_gstin: customerInfo.gstin,
                 status: 'completed'
             });
 
-            alert(`Sale Completed! Payment via ${paymentMethod.toUpperCase()}`);
-            setCart([]);
-            setIsCheckoutModalOpen(false);
-            loadProducts();
+            if (saleId) {
+                setLastSaleId(saleId);
+                setCart([]);
+                setCustomerInfo({ name: "", email: "", phone: "", gstin: "" });
+                setIsCheckoutModalOpen(false);
+                setIsSuccessModalOpen(true);
+                loadProducts();
+                // Dispatch event for analytics refresh
+                window.dispatchEvent(new CustomEvent('sale-completed'));
+            } else {
+                throw new Error("Failed to record sale");
+            }
         } catch (error) {
             console.error("Checkout failed", error);
             alert("Checkout failed. Please try again.");
@@ -230,6 +260,26 @@ export default function SellingPage() {
         }
     }
 
+    const handleQuickStockUpdate = async (productId: string, delta: number) => {
+        try {
+            const product = products.find(p => p.id === productId);
+            if (!product) return;
+
+            const newStock = Math.max(0, (product.stock || 0) + delta);
+
+            // Optimistic Update
+            setProducts(prev => prev.map(p =>
+                p.id === productId ? { ...p, stock: newStock } : p
+            ));
+
+            await updateProductStock(productId, newStock);
+        } catch (error) {
+            console.error("Failed to update stock:", error);
+            // Revert on error
+            loadProducts();
+        }
+    };
+
     return (
         <div className="flex h-screen overflow-hidden bg-[#050505]">
 
@@ -303,12 +353,12 @@ export default function SellingPage() {
                             <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                                 {filteredProducts.map((product) => (
                                     <div key={product.id} className="relative group">
-                                        <motion.button
+                                        <motion.div
                                             layout
                                             onClick={() => addToCart(product)}
+                                            className="w-full bg-[#0a0a0a] border border-white/10 rounded-2xl overflow-hidden hover:border-[#06B6D4]/50 transition-all text-left flex flex-col h-full cursor-pointer"
                                             whileHover={{ scale: 1.02 }}
                                             whileTap={{ scale: 0.98 }}
-                                            className="w-full bg-[#0a0a0a] border border-white/10 rounded-2xl overflow-hidden hover:border-[#06B6D4]/50 transition-all text-left flex flex-col h-full"
                                         >
                                             <div className="aspect-square bg-white/5 relative">
                                                 <img
@@ -320,21 +370,43 @@ export default function SellingPage() {
                                                         <span className="text-red-500 font-black uppercase text-xs border border-red-500 px-2 py-1 rounded">Out of Stock</span>
                                                     </div>
                                                 )}
-                                                <div className="absolute top-2 right-2 bg-black/60 backdrop-blur text-white text-[10px] font-bold px-2 py-1 rounded-full border border-white/10">
+                                                <div className={`absolute top-2 right-2 backdrop-blur text-white text-[10px] font-bold px-2 py-1 rounded-full border ${product.stock <= (product.stock_warning_level || 5)
+                                                    ? 'bg-red-500/20 border-red-500/50 text-red-500 shadow-[0_0_10px_rgba(239,68,68,0.2)]'
+                                                    : 'bg-black/60 border-white/10'
+                                                    }`}>
                                                     Stock: {product.stock}
                                                 </div>
                                             </div>
                                             <div className="p-4 flex-1 flex flex-col">
                                                 <h3 className="text-white font-bold text-sm leading-tight mb-1 line-clamp-2">{product.name}</h3>
                                                 <p className="text-gray-500 text-xs mb-3">{product.category}</p>
-                                                <div className="mt-auto flex justify-between items-end">
-                                                    <span className="text-[#06B6D4] font-mono font-bold text-lg">₹{product.price}</span>
-                                                    <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center group-hover:bg-[#06B6D4] group-hover:text-black transition-colors">
-                                                        <Plus size={16} />
+                                                <div className="mt-auto">
+                                                    <div className="flex justify-between items-end mb-3">
+                                                        <span className="text-[#06B6D4] font-mono font-bold text-lg">₹{product.price}</span>
+                                                        <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center group-hover:bg-[#06B6D4] group-hover:text-black transition-colors">
+                                                            <Plus size={16} />
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Quick Stock Controls */}
+                                                    <div className="flex items-center gap-1 pt-3 border-t border-white/5">
+                                                        <button
+                                                            onClick={(e) => { e.stopPropagation(); handleQuickStockUpdate(product.id, -1); }}
+                                                            className="flex-1 flex items-center justify-center h-7 bg-white/5 hover:bg-red-500/20 hover:text-red-500 text-gray-500 rounded-lg transition-all"
+                                                        >
+                                                            <Minus size={12} />
+                                                        </button>
+                                                        <div className="px-2 text-[10px] font-mono font-bold text-gray-500 uppercase">Stock</div>
+                                                        <button
+                                                            onClick={(e) => { e.stopPropagation(); handleQuickStockUpdate(product.id, 1); }}
+                                                            className="flex-1 flex items-center justify-center h-7 bg-white/5 hover:bg-[#06B6D4]/20 hover:text-[#06B6D4] text-gray-500 rounded-lg transition-all"
+                                                        >
+                                                            <Plus size={12} />
+                                                        </button>
                                                     </div>
                                                 </div>
                                             </div>
-                                        </motion.button>
+                                        </motion.div>
                                         {/* Edit Overlay Button */}
                                         <button
                                             onClick={(e) => { e.stopPropagation(); openModal(product); }}
@@ -361,6 +433,11 @@ export default function SellingPage() {
                         <ShoppingCart className="text-[#06B6D4]" /> Current Order
                     </h2>
                     <span className="bg-white/5 text-gray-400 text-xs font-mono px-2 py-1 rounded">{cart.length} Items</span>
+                </div>
+
+                {/* Sales Analytics Widget */}
+                <div className="p-4 border-b border-white/10 bg-white/5">
+                    <SalesAnalytics />
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
@@ -407,11 +484,11 @@ export default function SellingPage() {
                     <div className="space-y-2 text-sm">
                         <div className="flex justify-between text-gray-400">
                             <span>Subtotal</span>
-                            <span>₹{cartTotal}</span>
+                            <span>₹{Math.round(cartTotal / 1.18)}</span>
                         </div>
                         <div className="flex justify-between text-gray-400">
-                            <span>Tax (Included)</span>
-                            <span>₹0</span>
+                            <span>GST (18% Included)</span>
+                            <span>₹{cartTotal - Math.round(cartTotal / 1.18)}</span>
                         </div>
                         <div className="flex justify-between text-white font-black text-xl pt-4 border-t border-white/10">
                             <span>Total</span>
@@ -643,56 +720,110 @@ export default function SellingPage() {
             </AnimatePresence>
 
             {/* Keeping Checkout Modal Logic */}
+            {/* Enhanced Checkout Modal */}
             <AnimatePresence>
                 {isCheckoutModalOpen && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
                         <motion.div
                             initial={{ scale: 0.95, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
-                            className="bg-[#0a0a0a] border border-white/10 w-full max-w-md rounded-2xl overflow-hidden shadow-2xl"
+                            className="bg-[#0a0a0a] border border-white/10 w-full max-w-2xl rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
                         >
                             <div className="p-6 border-b border-white/10 flex justify-between items-center bg-white/5">
-                                <h3 className="text-xl font-black text-white uppercase">Confirm Payment</h3>
+                                <h3 className="text-xl font-black text-white uppercase tracking-tight">Checkout Details</h3>
                                 <button onClick={() => setIsCheckoutModalOpen(false)}><X className="text-gray-400 hover:text-white" /></button>
                             </div>
 
-                            <div className="p-6 space-y-6">
-                                <div className="text-center py-4">
-                                    <p className="text-gray-500 text-sm uppercase tracking-widest mb-2">Total Amount</p>
-                                    <h1 className="text-5xl font-black text-white">₹{finalTotal}</h1>
+                            <div className="flex-1 overflow-y-auto p-6 space-y-8">
+                                {/* Customer Information */}
+                                <div className="space-y-4">
+                                    <h4 className="text-xs font-bold text-gray-500 uppercase tracking-widest border-b border-white/5 pb-2">Customer Details</h4>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div className="col-span-2">
+                                            <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Full Name</label>
+                                            <input
+                                                type="text"
+                                                placeholder="Enter customer name..."
+                                                value={customerInfo.name}
+                                                onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
+                                                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[#06B6D4] transition-all"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Phone Number</label>
+                                            <input
+                                                type="tel"
+                                                placeholder="+91..."
+                                                value={customerInfo.phone}
+                                                onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
+                                                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[#06B6D4] transition-all"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">GSTIN (Optional)</label>
+                                            <input
+                                                type="text"
+                                                placeholder="22AAAAA0000A1Z5"
+                                                value={customerInfo.gstin}
+                                                onChange={(e) => setCustomerInfo({ ...customerInfo, gstin: e.target.value.toUpperCase() })}
+                                                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[#06B6D4] transition-all"
+                                            />
+                                        </div>
+                                    </div>
                                 </div>
 
-                                <div className="space-y-3">
-                                    <p className="text-xs font-bold text-gray-500 uppercase">Payment Method</p>
-                                    <div className="grid grid-cols-3 gap-3">
-                                        <button
-                                            onClick={() => setPaymentMethod('cash')}
-                                            className={`p-4 rounded-xl border flex flex-col items-center gap-2 transition-all ${paymentMethod === 'cash' ? 'bg-[#06B6D4]/20 border-[#06B6D4] text-[#06B6D4]' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'}`}
-                                        >
-                                            <Banknote size={24} />
-                                            <span className="text-xs font-bold">Cash</span>
-                                        </button>
-                                        <button
-                                            onClick={() => setPaymentMethod('card')}
-                                            className={`p-4 rounded-xl border flex flex-col items-center gap-2 transition-all ${paymentMethod === 'card' ? 'bg-[#06B6D4]/20 border-[#06B6D4] text-[#06B6D4]' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'}`}
-                                        >
-                                            <CreditCard size={24} />
-                                            <span className="text-xs font-bold">Card</span>
-                                        </button>
-                                        <button
-                                            onClick={() => setPaymentMethod('upi')}
-                                            className={`p-4 rounded-xl border flex flex-col items-center gap-2 transition-all ${paymentMethod === 'upi' ? 'bg-[#06B6D4]/20 border-[#06B6D4] text-[#06B6D4]' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'}`}
-                                        >
-                                            <Zap size={24} />
-                                            <span className="text-xs font-bold">UPI</span>
-                                        </button>
+                                {/* Order Summary & Payment */}
+                                <div className="grid grid-cols-2 gap-8">
+                                    <div className="space-y-4">
+                                        <h4 className="text-xs font-bold text-gray-500 uppercase tracking-widest border-b border-white/5 pb-2">Payment Method</h4>
+                                        <div className="grid grid-cols-1 gap-3">
+                                            <button
+                                                onClick={() => setPaymentMethod('cash')}
+                                                className={`p-4 rounded-xl border flex items-center gap-4 transition-all ${paymentMethod === 'cash' ? 'bg-[#06B6D4]/20 border-[#06B6D4] text-[#06B6D4]' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'}`}
+                                            >
+                                                <Banknote size={24} />
+                                                <span className="font-bold">Cash Payment</span>
+                                            </button>
+                                            <button
+                                                onClick={() => setPaymentMethod('card')}
+                                                className={`p-4 rounded-xl border flex items-center gap-4 transition-all ${paymentMethod === 'card' ? 'bg-[#06B6D4]/20 border-[#06B6D4] text-[#06B6D4]' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'}`}
+                                            >
+                                                <CreditCard size={24} />
+                                                <span className="font-bold">Card / Swipe</span>
+                                            </button>
+                                            <button
+                                                onClick={() => setPaymentMethod('upi')}
+                                                className={`p-4 rounded-xl border flex items-center gap-4 transition-all ${paymentMethod === 'upi' ? 'bg-[#06B6D4]/20 border-[#06B6D4] text-[#06B6D4]' : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'}`}
+                                            >
+                                                <Zap size={24} />
+                                                <span className="font-bold">UPI / Scan</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="bg-white/5 rounded-2xl p-6 flex flex-col justify-center text-center space-y-4 border border-white/10">
+                                        <p className="text-gray-500 text-xs font-bold uppercase tracking-widest">Grand Total</p>
+                                        <h1 className="text-5xl font-black text-white">₹{finalTotal}</h1>
+                                        <div className="pt-4 border-t border-white/10 space-y-1">
+                                            <div className="flex justify-between text-[10px] text-gray-500 font-bold uppercase">
+                                                <span>Subtotal</span>
+                                                <span>₹{Math.round(finalTotal / 1.18)}</span>
+                                            </div>
+                                            <div className="flex justify-between text-[10px] text-gray-500 font-bold uppercase">
+                                                <span>Tax (GST 18%)</span>
+                                                <span>₹{finalTotal - Math.round(finalTotal / 1.18)}</span>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
 
-                            <div className="p-6 border-t border-white/10">
-                                <button onClick={completeSale} className="w-full bg-[#10B981] hover:bg-[#059669] text-white font-black uppercase py-4 rounded-xl shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all">
-                                    Complete Sale
+                            <div className="p-6 border-t border-white/10 bg-white/5">
+                                <button
+                                    onClick={completeSale}
+                                    className="w-full bg-[#10B981] hover:bg-[#059669] text-white font-black uppercase py-4 rounded-xl shadow-[0_0_30px_rgba(16,185,129,0.3)] transition-all flex items-center justify-center gap-2 text-lg tracking-widest"
+                                >
+                                    <CheckCircle size={24} /> Complete & Finalize
                                 </button>
                             </div>
                         </motion.div>
@@ -700,6 +831,39 @@ export default function SellingPage() {
                 )}
             </AnimatePresence>
 
+            {/* Sale Success Modal */}
+            <AnimatePresence>
+                {isSuccessModalOpen && (
+                    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
+                        <motion.div
+                            initial={{ scale: 0.9, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            className="bg-[#0a0a0a] border border-[#10B981]/30 w-full max-w-sm rounded-[2.5rem] p-8 text-center shadow-[0_0_50px_rgba(16,185,129,0.2)]"
+                        >
+                            <div className="w-24 h-24 bg-[#10B981]/10 rounded-full flex items-center justify-center mx-auto mb-6 border border-[#10B981]/20">
+                                <CheckCircle size={48} className="text-[#10B981] animate-bounce" />
+                            </div>
+                            <h2 className="text-3xl font-black text-white uppercase tracking-tighter mb-2">Sale Success!</h2>
+                            <p className="text-gray-500 text-sm font-bold uppercase tracking-widest mb-8">Transaction Completed Successfully</p>
+
+                            <div className="space-y-3">
+                                <Link
+                                    href={`/admin/invoices/${lastSaleId}`}
+                                    className="w-full bg-[#A855F7] hover:bg-[#9333ea] text-white font-black uppercase py-4 rounded-2xl flex items-center justify-center gap-2 transition-all shadow-[0_0_20px_rgba(168,85,247,0.3)]"
+                                >
+                                    <Printer size={20} /> Print Invoice
+                                </Link>
+                                <button
+                                    onClick={() => setIsSuccessModalOpen(false)}
+                                    className="w-full bg-white/5 hover:bg-white/10 text-gray-400 font-bold uppercase py-4 rounded-2xl transition-all border border-white/5"
+                                >
+                                    New Transaction
+                                </button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
         </div>
     );
 }

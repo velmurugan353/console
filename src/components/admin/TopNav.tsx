@@ -3,6 +3,8 @@
 import { Bell, Search, Settings, ChevronRight, Menu } from "lucide-react";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
+import Link from "next/link";
+import { AlertCenter } from "./AlertCenter";
 
 export function TopNav() {
     const pathname = usePathname();
@@ -42,16 +44,14 @@ export function TopNav() {
 
             {/* Actions */}
             <div className="flex items-center gap-4 border-l border-white/10 pl-4">
-                <button className="relative text-gray-400 hover:text-white transition-colors">
-                    <Bell size={20} />
-                    <span className="absolute top-0 right-0 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#0a0a0a]"></span>
-                </button>
-                <button className="text-gray-400 hover:text-white transition-colors">
+                <AlertCenter />
+
+                <Link href="/admin/tools" className="text-gray-400 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/5">
                     <Settings size={20} />
-                </button>
+                </Link>
 
                 {/* Profile */}
-                <div className="flex items-center gap-3 pl-2">
+                <div className="flex items-center gap-3 pl-2 group cursor-pointer relative">
                     <div className="h-8 w-8 overflow-hidden rounded-full border border-white/10">
                         <img
                             src="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?q=80&w=100"

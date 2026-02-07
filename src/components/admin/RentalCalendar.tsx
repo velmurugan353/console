@@ -24,12 +24,14 @@ export function RentalCalendar({ rentals }: RentalCalendarProps) {
     const prevMonth = () => setCurrentDate(subMonths(currentDate, 1));
 
     const getRentalsForDay = (date: Date) => {
-        return rentals.filter(r =>
-            isWithinInterval(date, {
-                start: new Date(r.start_date),
-                end: new Date(r.end_date)
-            }) || (r.status === 'overdue' && isSameDay(date, new Date())) // Show overdue on today too
-        );
+        return rentals.filter(r => {
+            if (!r.start_date || !r.end_date) return false;
+            const start = new Date(r.start_date);
+            const end = new Date(r.end_date);
+            if (isNaN(start.getTime()) || isNaN(end.getTime())) return false;
+
+            return isWithinInterval(date, { start, end }) || (r.status === 'overdue' && isSameDay(date, new Date()));
+        });
     };
 
     return (
@@ -86,10 +88,10 @@ export function RentalCalendar({ rentals }: RentalCalendarProps) {
                                     <div
                                         key={rental.id}
                                         className={`text-[9px] font-bold px-1.5 py-0.5 rounded truncate flex items-center gap-1 border ${rental.status === 'overdue'
-                                                ? 'bg-red-500/10 text-red-500 border-red-500/20'
-                                                : rental.status === 'completed'
-                                                    ? 'bg-green-500/10 text-green-500 border-green-500/20 opacity-50'
-                                                    : 'bg-blue-500/10 text-blue-500 border-blue-500/20'
+                                            ? 'bg-red-500/10 text-red-500 border-red-500/20'
+                                            : rental.status === 'completed'
+                                                ? 'bg-green-500/10 text-green-500 border-green-500/20 opacity-50'
+                                                : 'bg-blue-500/10 text-blue-500 border-blue-500/20'
                                             }`}
                                     >
                                         {rental.status === 'overdue' && <AlertTriangle size={8} />}

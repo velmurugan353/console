@@ -1,0 +1,22 @@
+<svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="200" height="200" fill="#0A0A0A"/>
+<circle cx="100" cy="100" r="90" stroke="#A855F7" stroke-width="4" stroke-opacity="0.5"/>
+<circle cx="100" cy="100" r="70" stroke="#A855F7" stroke-width="2" stroke-dasharray="10 5"/>
+<path d="M100 40V60" stroke="#3B82F6" stroke-width="2" stroke-linecap="round"/>
+<path d="M100 140V160" stroke="#3B82F6" stroke-width="2" stroke-linecap="round"/>
+<path d="M40 100H60" stroke="#3B82F6" stroke-width="2" stroke-linecap="round"/>
+<path d="M140 100H160" stroke="#3B82F6" stroke-width="2" stroke-linecap="round"/>
+<path d="M65 135C65 135 80 150 100 150C120 150 135 135 135 135" stroke="#A855F7" stroke-width="4" stroke-linecap="round"/>
+<circle cx="75" cy="85" r="10" fill="#3B82F6"/>
+<circle cx="125" cy="85" r="10" fill="#3B82F6"/>
+<circle cx="75" cy="85" r="4" fill="#E0E7FF"/>
+<circle cx="125" cy="85" r="4" fill="#E0E7FF"/>
+<path d="M50 170L150 170" stroke="#A855F7" stroke-width="2" stroke-opacity="0.3"/>
+<defs>
+<filter id="filter0_f_1_2" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="2" result="effect1_foregroundBlur_1_2"/>
+</filter>
+</defs>
+</svg>

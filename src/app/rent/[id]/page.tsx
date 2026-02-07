@@ -1,6 +1,5 @@
 "use client";
 
-
 import { use, useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle, AlertCircle, Info, Gamepad2, Monitor, Tv, Wifi } from "lucide-react";
@@ -10,24 +9,16 @@ import { CONSOLE_IMAGES } from "@/constants/images";
 
 import { PRODUCTS } from "@/constants/products";
 import { getCatalogSettings } from "@/services/catalog-settings";
+import { StockService } from "@/services/stock";
+import { BUNDLES } from "@/constants/bundles";
 
-// Fetch product from centralized data
-const getProduct = (id: string) => {
-    const staticProduct = PRODUCTS[id] || PRODUCTS["default"];
-    const catalog = getCatalogSettings();
-
-    // Override prices if available in dynamic settings
-    if (id === 'ps5' || id === 'ps4' || id === 'xbox') {
-        const key = id as 'ps5' | 'ps4' | 'xbox';
-        return {
-            ...staticProduct,
-            price: catalog[key].daily.price,
-            weeklyPrice: catalog[key].weekly.price,
-            monthlyPrice: catalog[key].monthly.price
-        };
-    }
-
-    return staticProduct;
+// Helper to determine parent category
+const getCategoryFromId = (id: string): 'ps5' | 'ps4' | 'xbox' | 'default' => {
+    const lower = id.toLowerCase();
+    if (lower.includes('ps5')) return 'ps5';
+    if (lower.includes('ps4')) return 'ps4';
+    if (lower.includes('xbox')) return 'xbox';
+    return 'default';
 };
 
 export default function RentPage({ params, searchParams }: { params: Promise<{ id: string }>, searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
@@ -35,21 +26,94 @@ export default function RentPage({ params, searchParams }: { params: Promise<{ i
     const unwrappedSearchParams = use(searchParams);
     const id = unwrappedParams.id;
     const plan = typeof unwrappedSearchParams.plan === 'string' ? unwrappedSearchParams.plan : 'DAILY';
-    const product = getProduct(id);
 
+    const [product, setProduct] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [kycStatus, setKycStatus] = useState({ aadhar: true }); // Mock Status
-    const [mainImage, setMainImage] = useState(product.image);
+    const [mainImage, setMainImage] = useState("");
 
+    // Fetch Product Data Logic
     useEffect(() => {
-        setMainImage(product.image);
-    }, [product]);
+        const loadProduct = () => {
+            // 1. Handle Bundles
+            if (id === 'bundle') {
+                const bundleId = unwrappedSearchParams.id as string;
+                const bundle = BUNDLES.find(b => b.id === bundleId);
+                if (bundle) {
+                    const finalProduct = {
+                        id: bundle.id,
+                        name: bundle.name,
+                        description: bundle.description,
+                        image: bundle.image,
+                        price: bundle.price,
+                        weeklyPrice: bundle.price * 7, // Simulated
+                        monthlyPrice: bundle.price * 30, // Simulated
+                        features: bundle.items,
+                        isBundle: true
+                    };
+                    setProduct(finalProduct);
+                    setMainImage(finalProduct.image);
+                    setLoading(false);
+                    return;
+                }
+            }
 
+            // 1. Try to get real stock item
+            const stockItems = StockService.getItems();
+            const stockItem = stockItems.find(i => i.id === id);
+
+            // 2. Determine base category for Rich Data (features, description)
+            const category = getCategoryFromId(id);
+            const richData = PRODUCTS[category] || PRODUCTS["default"];
+
+            // 3. Determine Pricing
+            const catalog = getCatalogSettings();
+            // @ts-ignore
+            const pricing = catalog[category]; // might be undefined if default/unknown
+
+            // 4. Construct Final Product Object
+            const finalProduct = {
+                ...richData, // Use rich data as base (features, description, thumbs)
+                id: id,
+                // Override name/image from Stock if available
+                name: stockItem ? stockItem.name : richData.name,
+                image: stockItem ? stockItem.image : richData.image,
+
+                // Override prices from Catalog if available
+                price: pricing ? pricing.daily.price : null,
+                weeklyPrice: pricing ? pricing.weekly.price : null,
+                monthlyPrice: pricing ? pricing.monthly.price : null,
+                isBundle: false
+            };
+
+            setProduct(finalProduct);
+            setMainImage(finalProduct.image);
+            setLoading(false);
+        };
+
+        loadProduct();
+    }, [id]);
+
+
+    // KYC Protection (Deep Link Check)
     useEffect(() => {
-        // Simulate checking availability
-        const timer = setTimeout(() => setLoading(false), 1500);
-        return () => clearTimeout(timer);
+        const checkKYC = async () => {
+            const { createClient } = await import("@/utils/supabase/client");
+            const supabase = createClient();
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) return;
+
+            const { data: profile } = await supabase.from('profiles').select('kyc_status').eq('id', user.id).single();
+            if (profile?.kyc_status !== 'approved') {
+                // Redirect handled in main layout or here
+                // window.location.href = '/kyc'; 
+                // Commenting out forced redirect to allow viewing, but blocking booking happens in form
+            }
+        };
+        checkKYC();
     }, []);
+
+    if (!product) return <div className="min-h-screen pt-24"><JoystickLoader /></div>;
 
     return (
         <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
@@ -66,30 +130,32 @@ export default function RentPage({ params, searchParams }: { params: Promise<{ i
                     <div className="bg-[#0a0a0a] border border-white/10 rounded-3xl overflow-hidden aspect-video flex items-center justify-center relative group">
                         <div className="absolute inset-0 bg-transparent opacity-50" />
                         <img
-                            src={product.image}
+                            src={mainImage || product.image}
                             alt={product.name}
                             className="w-full h-full object-cover relative z-10 group-hover:scale-105 transition-transform duration-500"
                         />
                     </div>
 
                     {/* Thumbnails */}
-                    <div className="flex gap-4">
-                        {product.thumbs.map((thumb: string, i: number) => (
-                            <div
-                                key={i}
-                                onClick={() => setMainImage(thumb)}
-                                className={`w-24 h-24 bg-[#0a0a0a] border rounded-xl overflow-hidden cursor-pointer transition-colors ${mainImage === thumb ? 'border-[#8B5CF6] ring-1 ring-[#8B5CF6]' : 'border-white/10 hover:border-[#8B5CF6]'}`}
-                            >
-                                <img src={thumb} alt={`View ${i}`} className="w-full h-full object-cover" />
-                            </div>
-                        ))}
-                    </div>
+                    {product.thumbs && (
+                        <div className="flex gap-4">
+                            {product.thumbs.map((thumb: string, i: number) => (
+                                <div
+                                    key={i}
+                                    onClick={() => setMainImage(thumb)}
+                                    className={`w-24 h-24 bg-[#0a0a0a] border rounded-xl overflow-hidden cursor-pointer transition-colors ${mainImage === thumb ? 'border-[#8B5CF6] ring-1 ring-[#8B5CF6]' : 'border-white/10 hover:border-[#8B5CF6]'}`}
+                                >
+                                    <img src={thumb} alt={`View ${i}`} className="w-full h-full object-cover" />
+                                </div>
+                            ))}
+                        </div>
+                    )}
 
                     {/* Details Section */}
                     <div className="pt-8 border-t border-white/10">
                         <h2 className="text-2xl font-bold text-white mb-6">Device Details</h2>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
-                            {product.features.map((feature: string, i: number) => (
+                            {product.features && product.features.map((feature: string, i: number) => (
                                 <div key={i} className="flex items-center gap-3 bg-white/5 p-4 rounded-xl">
                                     <CheckCircle size={18} className="text-[#10B981]" />
                                     <span className="text-gray-300">{feature}</span>
@@ -122,8 +188,17 @@ export default function RentPage({ params, searchParams }: { params: Promise<{ i
                                 </div>
 
                                 <div className="p-1">
-                                    {/* We pass a simplified product object to the form */}
-                                    <BookingForm product={{ ...product, rate: product.price, weeklyRate: product.weeklyPrice, monthlyRate: product.monthlyPrice, id: id }} initialPlan={plan} />
+                                    {/* Pass rate info correctly. If price is null (contact us), BookingForm needs to handle it or we show contact button */}
+                                    <BookingForm
+                                        product={{
+                                            ...product,
+                                            rate: product.price || 0, // Fallback to 0 if null
+                                            weeklyRate: product.weeklyPrice || 0,
+                                            monthlyRate: product.monthlyPrice || 0,
+                                            id: id
+                                        }}
+                                        initialPlan={plan}
+                                    />
                                 </div>
 
                                 {/* KYC Status Footer */}
@@ -140,8 +215,6 @@ export default function RentPage({ params, searchParams }: { params: Promise<{ i
                                                 <span className="text-gray-500 text-xs text-right">Pending Upload</span>
                                             )}
                                         </div>
-
-
                                     </div>
                                 </div>
                             </div>

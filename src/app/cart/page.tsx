@@ -48,6 +48,22 @@ export default function CartPage() {
     const blur = bgEffect?.blurIntensity ?? 1;
 
     const onCheckout = async () => {
+        const { createClient } = await import("@/utils/supabase/client");
+        const supabase = createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+
+        if (!user) {
+            alert("Please login to checkout.");
+            return;
+        }
+
+        const { data: profile } = await supabase.from('profiles').select('kyc_status').eq('id', user.id).single();
+        if (profile?.kyc_status !== 'approved') {
+            alert("KYC Verification Required! Please complete verification to purchase items.");
+            window.location.href = '/kyc';
+            return;
+        }
+
         if (!isScriptLoaded) {
             alert("Payment SDK is loading, please try again in a moment.");
             return;

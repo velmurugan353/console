@@ -1,81 +1,173 @@
 import { createClient } from "@/utils/supabase/client";
-import { SaleRecord } from "@/types";
+import { SaleRecord, Product } from "@/types";
 
-export const getSales = async (): Promise<SaleRecord[]> => {
-    const supabase = createClient();
-    const { data, error } = await supabase
-        .from('sales')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-    if (error) {
-        console.error("Error fetching sales:", error);
-        return [];
-    }
-
-    return (data || []).map(sale => ({
-        id: sale.id,
-        items: sale.items,
-        total_amount: Number(sale.total_amount),
-        payment_method: sale.payment_method,
-        status: sale.status,
-        date: sale.created_at,
-        timestamp: new Date(sale.created_at).getTime()
-    }));
-};
+const SALES_STORAGE_KEY = 'ADM_SALES_RECORDS';
 
 export const getDailyRevenue = async (): Promise<number> => {
-    const supabase = createClient();
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    try {
+        const supabase = createClient();
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
 
-    const { data, error } = await supabase
-        .from('sales')
-        .select('total_amount')
-        .gte('created_at', today.toISOString());
+        const { data, error } = await supabase
+            .from('sales')
+            .select('total_amount')
+            .gte('created_at', today.toISOString())
+            .eq('status', 'completed');
 
-    if (error) {
-        console.error("Error fetching daily revenue:", error);
+        if (error) throw error;
+        const records = (data || []) as { total_amount: number }[];
+        return records.reduce((sum: number, record) => sum + record.total_amount, 0);
+    } catch (error) {
+        console.warn("Supabase revenue fetch failed, using localStorage:", error);
+        if (typeof window !== 'undefined') {
+            const records: SaleRecord[] = JSON.parse(localStorage.getItem(SALES_STORAGE_KEY) || '[]');
+            const today = new Date().toDateString();
+            return records
+                .filter((r: SaleRecord) => new Date(r.date).toDateString() === today && r.status === 'completed')
+                .reduce((sum: number, r: SaleRecord) => sum + r.total_amount, 0);
+        }
         return 0;
     }
-
-    return (data || []).reduce((sum, sale) => sum + Number(sale.total_amount), 0);
 };
 
 export const getMonthlyRevenue = async (): Promise<number> => {
-    const supabase = createClient();
-    const firstDay = new Date();
-    firstDay.setDate(1);
-    firstDay.setHours(0, 0, 0, 0);
+    try {
+        const supabase = createClient();
+        const startOfMonth = new Date();
+        startOfMonth.setDate(1);
+        startOfMonth.setHours(0, 0, 0, 0);
 
-    const { data, error } = await supabase
-        .from('sales')
-        .select('total_amount')
-        .gte('created_at', firstDay.toISOString());
+        const { data, error } = await supabase
+            .from('sales')
+            .select('total_amount')
+            .gte('created_at', startOfMonth.toISOString())
+            .eq('status', 'completed');
 
-    if (error) {
-        console.error("Error fetching monthly revenue:", error);
+        if (error) throw error;
+        const records = (data || []) as { total_amount: number }[];
+        return records.reduce((sum, record) => sum + record.total_amount, 0);
+    } catch (error) {
+        console.warn("Supabase monthly revenue fetch failed, using localStorage:", error);
+        if (typeof window !== 'undefined') {
+            const records: SaleRecord[] = JSON.parse(localStorage.getItem(SALES_STORAGE_KEY) || '[]');
+            const now = new Date();
+            return records
+                .filter(r => {
+                    const d = new Date(r.date);
+                    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() && r.status === 'completed';
+                })
+                .reduce((sum, r) => sum + r.total_amount, 0);
+        }
         return 0;
     }
-
-    return (data || []).reduce((sum, sale) => sum + Number(sale.total_amount), 0);
 };
 
-export const recordSale = async (sale: Omit<SaleRecord, 'id' | 'date' | 'timestamp'>): Promise<boolean> => {
-    const supabase = createClient();
-    const { error } = await supabase
-        .from('sales')
-        .insert({
-            items: sale.items,
-            total_amount: sale.total_amount,
-            payment_method: sale.payment_method,
-            status: sale.status || 'completed'
+export const getSales = async (): Promise<SaleRecord[]> => {
+    try {
+        const supabase = createClient();
+        const { data, error } = await supabase
+            .from('sales')
+            .select('*')
+            .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        return (data || []) as SaleRecord[];
+    } catch (error) {
+        console.warn("Supabase sales fetch failed, using localStorage:", error);
+        if (typeof window !== 'undefined') {
+            const records: SaleRecord[] = JSON.parse(localStorage.getItem(SALES_STORAGE_KEY) || '[]');
+            return records.sort((a, b) => b.timestamp - a.timestamp);
+        }
+        return [];
+    }
+};
+
+export const getTopSellingProducts = async (limit: number = 5): Promise<{ id: string, name: string, count: number, revenue: number }[]> => {
+    try {
+        const supabase = createClient();
+        const { data, error } = await supabase
+            .from('sales')
+            .select('items')
+            .eq('status', 'completed');
+
+        if (error) throw error;
+
+        const stats: Record<string, { name: string, count: number, revenue: number }> = {};
+
+        data.forEach((record: any) => {
+            const items = (record.items || []) as any[];
+            items.forEach((item) => {
+                if (!stats[item.product_id]) {
+                    stats[item.product_id] = { name: item.product_name, count: 0, revenue: 0 };
+                }
+                stats[item.product_id].count += item.quantity;
+                stats[item.product_id].revenue += item.total;
+            });
         });
 
-    if (error) {
-        console.error("Error recording sale:", error);
-        return false;
-    }
+        return Object.entries(stats)
+            .map(([id, s]) => ({ id, ...s }))
+            .sort((a, b) => b.count - a.count)
+            .slice(0, limit);
+    } catch (error) {
+        console.warn("Supabase analytics failed, using localStorage:", error);
+        if (typeof window !== 'undefined') {
+            const records: SaleRecord[] = JSON.parse(localStorage.getItem(SALES_STORAGE_KEY) || '[]');
+            const stats: Record<string, { name: string, count: number, revenue: number }> = {};
 
-    return true;
+            records
+                .filter(r => r.status === 'completed')
+                .forEach(record => {
+                    record.items.forEach(item => {
+                        if (!stats[item.product_id]) {
+                            stats[item.product_id] = { name: item.product_name, count: 0, revenue: 0 };
+                        }
+                        stats[item.product_id].count += item.quantity;
+                        stats[item.product_id].revenue += item.total;
+                    });
+                });
+
+            return Object.entries(stats)
+                .map(([id, s]) => ({ id, ...s }))
+                .sort((a, b) => b.count - a.count)
+                .slice(0, limit);
+        }
+        return [];
+    }
+};
+
+export const recordSale = async (record: Omit<SaleRecord, 'id' | 'date' | 'timestamp'>): Promise<string | null> => {
+    try {
+        const supabase = createClient();
+        const saleId = `SALE-${Date.now()}`;
+        const newRecord = {
+            ...record,
+            id: saleId,
+            date: new Date().toISOString(),
+            timestamp: Date.now()
+        };
+
+        const { error } = await supabase
+            .from('sales')
+            .insert([newRecord]);
+
+        if (error) throw error;
+        return saleId;
+    } catch (error) {
+        console.warn("Supabase sale record failed, using localStorage:", error);
+        if (typeof window !== 'undefined') {
+            const saleId = `SALE-${Date.now()}`;
+            const newRecord: SaleRecord = {
+                ...record,
+                id: saleId,
+                date: new Date().toISOString(),
+                timestamp: Date.now()
+            };
+            const existing: SaleRecord[] = JSON.parse(localStorage.getItem(SALES_STORAGE_KEY) || '[]');
+            localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify([...existing, newRecord]));
+            return saleId;
+        }
+        return null;
+    }
 };

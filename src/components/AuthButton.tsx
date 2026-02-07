@@ -19,7 +19,7 @@ export default function AuthButton() {
 
         getUser();
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: any, session: any) => {
             setUser(session?.user ?? null);
         });
 
@@ -44,7 +44,7 @@ export default function AuthButton() {
                     {user.user_metadata?.avatar_url ? (
                         <img src={user.user_metadata.avatar_url} alt="" className="w-full h-full object-cover" />
                     ) : (
-                        <User size={12} />
+                        <img src="/images/default-avatar.svg" alt="" className="w-full h-full object-cover p-1" />
                     )}
                 </div>
                 <span className="max-w-[100px] truncate">{user.user_metadata?.full_name || user.email?.split('@')[0]}</span>

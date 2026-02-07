@@ -50,7 +50,7 @@ export const getAdminStats = async () => {
 };
 
 export const getLiveRentals = async () => {
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_URL.startsWith('http')) return [];
+    // Checks removed
     const supabase = createClient();
 
     const { data, error } = await supabase
@@ -69,7 +69,7 @@ export const getLiveRentals = async () => {
 };
 
 export const getRecentInventory = async () => {
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_URL.startsWith('http')) return [];
+    // Checks removed
     const supabase = createClient();
 
     const { data, error } = await supabase
@@ -86,17 +86,21 @@ export const getRecentInventory = async () => {
 
 export interface Transaction {
     id: string;
-    type: 'RENTAL' | 'SALE';
+    type: 'RENTAL' | 'SALE' | 'POS_SALE';
     customerName: string;
     customerEmail: string;
+    customer_phone?: string;
+    customer_gstin?: string;
     amount: number;
+    subtotal?: number;
+    tax_amount?: number;
     date: string;
     status: string;
-    items: { name: string; quantity: number; price: number }[];
+    items: { name: string; quantity: number; price: number; total?: number }[];
 }
 
 export const getAllTransactions = async (): Promise<Transaction[]> => {
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_URL.startsWith('http')) return [];
+    // Checks removed
     const supabase = createClient();
     const transactions: Transaction[] = [];
 
@@ -158,7 +162,37 @@ export const getAllTransactions = async (): Promise<Transaction[]> => {
                 items: o.order_items.map((item: any) => ({
                     name: (Array.isArray(item.product) ? item.product[0] : item.product)?.name || 'Item',
                     quantity: item.quantity,
-                    price: item.price_at_purchase
+                    price: item.price_at_purchase,
+                    total: item.quantity * item.price_at_purchase
+                }))
+            });
+        });
+    }
+
+    // Fetch POS Sales (sales table)
+    const { data: posSales } = await supabase
+        .from('sales')
+        .select('*');
+
+    if (posSales) {
+        posSales.forEach((s: any) => {
+            transactions.push({
+                id: s.id,
+                type: 'POS_SALE',
+                customerName: s.customer_name || 'Walk-in Customer',
+                customerEmail: s.customer_email || '',
+                customer_phone: s.customer_phone,
+                customer_gstin: s.customer_gstin,
+                amount: Number(s.total_amount),
+                subtotal: Number(s.subtotal),
+                tax_amount: Number(s.tax_amount),
+                date: s.created_at,
+                status: s.status,
+                items: (s.items || []).map((item: any) => ({
+                    name: item.product_name,
+                    quantity: item.quantity,
+                    price: item.price,
+                    total: item.total
                 }))
             });
         });
@@ -230,7 +264,38 @@ export const getTransactionById = async (id: string): Promise<Transaction | null
             items: o.order_items.map((item: any) => ({
                 name: (Array.isArray(item.product) ? item.product[0] : item.product)?.name || 'Item',
                 quantity: item.quantity,
-                price: item.price_at_purchase
+                price: item.price_at_purchase,
+                total: item.quantity * item.price_at_purchase
+            }))
+        };
+    }
+
+    // Checking POS Sales
+    const { data: posSale } = await supabase
+        .from('sales')
+        .select('*')
+        .eq('id', id)
+        .single();
+
+    if (posSale) {
+        const s = posSale as any;
+        return {
+            id: s.id,
+            type: 'POS_SALE',
+            customerName: s.customer_name || 'Walk-in Customer',
+            customerEmail: s.customer_email || '',
+            customer_phone: s.customer_phone,
+            customer_gstin: s.customer_gstin,
+            amount: Number(s.total_amount),
+            subtotal: Number(s.subtotal),
+            tax_amount: Number(s.tax_amount),
+            date: s.created_at,
+            status: s.status,
+            items: (s.items || []).map((item: any) => ({
+                name: item.product_name,
+                quantity: item.quantity,
+                price: item.price,
+                total: item.total
             }))
         };
     }
@@ -241,7 +306,7 @@ export const getTransactionById = async (id: string): Promise<Transaction | null
 // --- RENTAL MANAGEMENT HELPERS ---
 
 export const getAllRentals = async () => {
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_URL.startsWith('http')) return [];
+    // Checks removed to allow Mock Client to handle fallback
     const supabase = createClient();
     const { data, error } = await supabase
         .from('rentals')
@@ -267,7 +332,7 @@ export const updateRentalStatus = async (id: string, status: string) => {
 };
 
 export const getUsers = async () => {
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_URL.startsWith('http')) return [];
+    // Checks removed
     const supabase = createClient();
     const { data, error } = await supabase
         .from('profiles')
@@ -287,9 +352,7 @@ export interface RevenueDataPoint {
 }
 
 export const getRevenueAnalytics = async (days = 7): Promise<{ total: number; growth: number; data: RevenueDataPoint[] }> => {
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_URL.startsWith('http')) {
-        return { total: 0, growth: 0, data: [] };
-    }
+    // Checks removed
     const supabase = createClient();
     const endDate = new Date();
     const startDate = subDays(endDate, days);

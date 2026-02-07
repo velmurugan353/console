@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Search, Loader2, ArrowLeft, LayoutGrid, List as ListIcon, Calendar as CalendarIcon, FileText, AlertTriangle, CheckCircle2, Clock, Monitor as MonitorIcon, Plus, ChevronRight, TrendingUp } from "lucide-react";
+import { Search, Loader2, ArrowLeft, LayoutGrid, List as ListIcon, Calendar as CalendarIcon, FileText, AlertTriangle, CheckCircle2, Clock, Monitor as MonitorIcon, Plus, ChevronRight, TrendingUp, Gamepad2 } from "lucide-react";
 import Link from "next/link";
 import { getAllRentals, updateRentalStatus } from "@/services/admin";
 import { format } from "date-fns";
@@ -11,8 +11,23 @@ import { RentalFinancials } from "@/components/admin/RentalFinancials";
 import { ConsoleStockManager } from "@/components/admin/ConsoleStockManager";
 import { ReturnModal } from "@/components/admin/ReturnModal";
 import { ManualBooking } from "@/components/admin/ManualBooking";
+import { StockService } from "@/services/stock";
 
-type ViewType = 'monitor' | 'ledger' | 'booking' | 'calendar';
+// Safe date formatting helper
+const safeFormat = (dateStr: string | undefined | null, formatStr: string) => {
+    if (!dateStr) return "TBD";
+    const date = new Date(dateStr);
+    if (isNaN(date.getTime())) return "Invalid Date";
+    return format(date, formatStr);
+};
+
+// Safe price formatting helper
+const formatPrice = (price: number | undefined | null) => {
+    if (price === undefined || price === null || isNaN(price)) return "0";
+    return price.toLocaleString();
+};
+
+type ViewType = 'monitor' | 'ledger' | 'booking' | 'calendar' | 'fleet';
 
 export default function RentalsPage() {
     const [rentals, setRentals] = useState<any[]>([]);
@@ -43,8 +58,14 @@ export default function RentalsPage() {
     const handleReturn = async (data: { damageCharges: number; lateFees: number; notes: string }) => {
         if (!selectedRentalForReturn) return;
         try {
-            // In a real app, we'd also record the fees and notes
+            // Update rental status
             await updateRentalStatus(selectedRentalForReturn.id, 'completed');
+
+            // Release Stock
+            if (selectedRentalForReturn.product_id) {
+                StockService.updateUsage(selectedRentalForReturn.product_id, -1);
+            }
+
             setSelectedRentalForReturn(null);
             fetchRentals();
             alert("Rental Returned & Stock Released!");
@@ -101,6 +122,12 @@ export default function RentalsPage() {
                                     <ListIcon size={12} /> Ledger
                                 </button>
                                 <button
+                                    onClick={() => setActiveView('fleet')}
+                                    className={`px-4 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 ${activeView === 'fleet' ? 'bg-[#A855F7] text-white shadow-[0_0_15px_rgba(168,85,247,0.3)]' : 'text-gray-500 hover:text-white'}`}
+                                >
+                                    <Gamepad2 size={12} /> Fleet
+                                </button>
+                                <button
                                     onClick={() => setActiveView('booking')}
                                     className={`px-4 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 ${activeView === 'booking' ? 'bg-orange-500 text-white shadow-[0_0_15px_rgba(249,115,22,0.3)]' : 'text-gray-500 hover:text-white'}`}
                                 >
@@ -155,7 +182,7 @@ export default function RentalsPage() {
                             </div>
                             <div className="text-right">
                                 <p className="text-[8px] text-gray-500 font-bold uppercase tracking-widest">Value</p>
-                                <p className="text-lg font-black text-green-500 leading-none">₹{activeRentals.reduce((sum, r) => sum + r.total_price, 0).toLocaleString()}</p>
+                                <p className="text-lg font-black text-green-500 leading-none">₹{formatPrice(activeRentals.reduce((sum, r) => sum + (Number(r.total_price) || 0), 0))}</p>
                             </div>
                         </div>
                     </div>
@@ -200,7 +227,7 @@ export default function RentalsPage() {
                                             </div>
                                             <div className="flex justify-between text-[9px] uppercase font-bold tracking-widest">
                                                 <span className="text-gray-500">Expiring</span>
-                                                <span className="text-orange-400">{format(new Date(rental.end_date), 'MMM dd')}</span>
+                                                <span className="text-orange-400">{safeFormat(rental.end_date, 'MMM dd')}</span>
                                             </div>
                                         </div>
 
@@ -220,6 +247,12 @@ export default function RentalsPage() {
                                         <p className="font-bold uppercase tracking-[0.3em] text-[10px]">Zero Active Deployments Detected</p>
                                     </div>
                                 )}
+                            </div>
+                        )}
+
+                        {activeView === 'fleet' && (
+                            <div className="animate-in slide-in-from-right-4 duration-500">
+                                <ConsoleStockManager variant="sidebar" />
                             </div>
                         )}
 
@@ -268,7 +301,7 @@ export default function RentalsPage() {
                                                         <div className="flex flex-col gap-0.5">
                                                             <span className="font-mono text-[9px] text-gray-500 uppercase">Window:</span>
                                                             <span className="font-mono text-[10px] text-orange-400/80">
-                                                                {format(new Date(rental.start_date), 'dd MMM')} → {format(new Date(rental.end_date), 'dd MMM')}
+                                                                {safeFormat(rental.start_date, 'dd MMM')} → {safeFormat(rental.end_date, 'dd MMM')}
                                                             </span>
                                                         </div>
                                                     </td>
@@ -278,7 +311,7 @@ export default function RentalsPage() {
                                                         </span>
                                                     </td>
                                                     <td className="p-5 text-right pr-8">
-                                                        <span className="font-mono font-bold text-green-500 text-sm">₹{rental.total_price.toLocaleString()}</span>
+                                                        <span className="font-mono font-bold text-green-500 text-sm">₹{formatPrice(rental.total_price)}</span>
                                                     </td>
                                                 </tr>
                                             ))}

@@ -31,6 +31,26 @@ export async function POST(request: Request) {
             receipt: `receipt_${Date.now()}`,
         };
 
+        // --- MOCK MODE HANDLING ---
+        // If keys are missing or dummy, return a simulated order to prevent crash
+        if (!key_id || key_id === "dummy_id" || key_id.includes("dummy")) {
+            console.warn("⚠️ MOCK PAYMENT: Returning simulated order (Razorpay keys missing)");
+            return NextResponse.json({
+                id: `order_mock_${Date.now()}`,
+                entity: "order",
+                amount: options.amount,
+                amount_paid: 0,
+                amount_due: options.amount,
+                currency: options.currency,
+                receipt: options.receipt,
+                offer_id: null,
+                status: "created",
+                attempts: 0,
+                notes: [],
+                created_at: Math.floor(Date.now() / 1000)
+            });
+        }
+
         const order = await razorpay.orders.create(options);
 
         return NextResponse.json(order);

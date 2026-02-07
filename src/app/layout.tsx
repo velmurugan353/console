@@ -4,9 +4,13 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { CartProvider } from "@/context/cart-context";
 import CartPanel from "@/components/CartPanel";
-import { CustomerSupportAgent } from "@/components/CustomerSupportAgent";
 import AppearanceProvider from "@/components/AppearanceProvider";
 import { Inter } from "next/font/google";
+import PageTransition from "@/components/PageTransition";
+import QuickActionFAB from "@/components/QuickActionFAB";
+import SystemSettingsProvider from "@/components/SystemSettingsProvider";
+
+import ChatWidget from "@/components/chat/ChatWidget";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -25,11 +29,15 @@ export default function RootLayout({
       <body className={`${inter.className} antialiased`}>
         <CartProvider>
           <AppearanceProvider>
-            <Navbar />
-            {children}
-            <Footer />
-            <CustomerSupportAgent />
-            <CartPanel />
+            <SystemSettingsProvider>
+              <Navbar />
+              <PageTransition>
+                {children}
+              </PageTransition>
+              <ChatWidget />
+              <Footer />
+              <CartPanel />
+            </SystemSettingsProvider>
           </AppearanceProvider>
         </CartProvider>
       </body>

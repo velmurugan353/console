@@ -1,25 +1,255 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { Upload, User, MapPin, Phone, ShieldCheck, FileCheck, Scan, CheckCircle2, ChevronRight, AlertCircle, Fingerprint, Loader2 } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { Upload, User, MapPin, Phone, ShieldCheck, FileCheck, Scan, CheckCircle2, ChevronRight, AlertCircle, Fingerprint, Loader2, Calendar, RefreshCw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { createClient } from "@/utils/supabase/client";
 
 export default function KYCPage() {
     const [submitted, setSubmitted] = useState(false);
-    const [activeField, setActiveField] = useState<string | null>(null);
+    const [status, setStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
+    const [rejectionReason, setRejectionReason] = useState("");
+    const [isLoading, setIsLoading] = useState(false);
+    const [currentStep, setCurrentStep] = useState(1);
 
     // Form states
+    const [name, setName] = useState("");
+    const [phone, setPhone] = useState("");
+    const [phone2, setPhone2] = useState(""); // Dual Mobile
+    const [email, setEmail] = useState("");
     const [address, setAddress] = useState("");
+    const [city, setCity] = useState("");
+    const [state, setState] = useState("");
+    const [pincode, setPincode] = useState("");
+    const [country, setCountry] = useState("India");
+
+    const [isOtpVerified, setIsOtpVerified] = useState(false);
+    const [showOtpInput, setShowOtpInput] = useState(false);
+
+    const sendIdxOtp = () => {
+        alert("OTP Sent: 1234");
+        setShowOtpInput(true);
+    }
+    const verifyIdxOtp = () => {
+        setIsOtpVerified(true);
+        setShowOtpInput(false);
+    }
+
+    const [idNumber, setIdNumber] = useState("");
+    const [dob, setDob] = useState("");
+    const [docType, setDocType] = useState("Aadhaar Card");
+
+    // Dual ID States
+    const [docType2, setDocType2] = useState("PAN Card");
+    const [idNumber2, setIdNumber2] = useState("");
+
+    const [termsAccepted, setTermsAccepted] = useState(false);
     const [isLocating, setIsLocating] = useState(false);
 
     // File states
-    const [idFile, setIdFile] = useState<File | null>(null);
+    const [idFrontFile, setIdFrontFile] = useState<File | null>(null);
+    const [idBackFile, setIdBackFile] = useState<File | null>(null);
+    const [id2FrontFile, setId2FrontFile] = useState<File | null>(null); // Doc 2 Front
+    const [id2BackFile, setId2BackFile] = useState<File | null>(null); // Doc 2 Back
     const [selfieFile, setSelfieFile] = useState<File | null>(null);
+    const [selfieImage, setSelfieImage] = useState<string | null>(null); // For camera capture or file preview
 
-    const handleSubmit = (e: React.FormEvent) => {
+    // Camera states
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const [showCamera, setShowCamera] = useState(false);
+    const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+
+    const checkExistingKYC = async () => {
+        const supabase = createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+            setEmail(user.email || ""); // Auto-fill email
+            const { data: existing } = await supabase.from('kyc').select('*').eq('user_id', user.id).single();
+            if (existing) {
+                setSubmitted(true);
+                setStatus(existing.status);
+                if (existing.status === 'rejected') {
+                    setRejectionReason(existing.details?.rejection_reason || "Document clarity issue");
+                }
+            }
+        }
+    };
+
+    useEffect(() => {
+        checkExistingKYC();
+    }, []);
+
+    const nextStep = () => setCurrentStep(prev => Math.min(prev + 1, 4));
+    const prevStep = () => setCurrentStep(prev => Math.max(prev - 1, 1));
+
+    // Camera Logic
+    const startCamera = async () => {
+        setShowCamera(true);
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            if (videoRef.current) {
+                videoRef.current.srcObject = stream;
+            }
+            setCameraStream(stream);
+        } catch (err) {
+            console.error("Camera error:", err);
+            alert("Unable to access camera. Please upload a selfie instead.");
+            setShowCamera(false);
+        }
+    };
+
+    const stopCamera = () => {
+        if (cameraStream) {
+            cameraStream.getTracks().forEach(track => track.stop());
+            setCameraStream(null);
+        }
+        setShowCamera(false);
+    };
+
+    const capturePhoto = () => {
+        if (videoRef.current) {
+            const canvas = document.createElement("canvas");
+            canvas.width = videoRef.current.videoWidth;
+            canvas.height = videoRef.current.videoHeight;
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+                ctx.drawImage(videoRef.current, 0, 0);
+                const dataUrl = canvas.toDataURL("image/jpeg");
+                setSelfieImage(dataUrl);
+                // Convert to file mock for consistency if needed, but dataUrl is fine for preview
+                // In real app, convert dataUrl to Blob -> File
+                stopCamera();
+            }
+        }
+    };
+
+    const uploadFile = async (file: File, folder: string) => {
+        const ext = file.name.split('.').pop();
+        const fileName = `${Math.random().toString(36).substring(2)}.${ext}`;
+        const filePath = `${folder}/${fileName}`;
+
+        const supabase = createClient();
+        const { data, error } = await supabase.storage
+            .from('kyc-documents')
+            .upload(filePath, file);
+
+        if (error) throw error;
+
+        // Get Public URL
+        const { data: { publicUrl } } = supabase.storage
+            .from('kyc-documents')
+            .getPublicUrl(filePath);
+
+        return publicUrl;
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        // Simulate submission
-        setTimeout(() => setSubmitted(true), 2000);
+
+        // Custom validation for step 1
+        if (currentStep === 1) {
+            if (phone === phone2) {
+                alert("Primary and Secondary mobile numbers cannot be the same.");
+                return;
+            }
+        }
+
+        // Custom validation for step 2
+        if (currentStep === 2) {
+            if (!idFrontFile || !idBackFile || !id2FrontFile || !id2BackFile) {
+                alert("Please attach both Front and Back sides for BOTH documents.");
+                return;
+            }
+            if (docType === docType2) {
+                alert("Please choose two different document types.");
+                return;
+            }
+        }
+
+        if (currentStep < 4) {
+            nextStep();
+            return;
+        }
+
+        if (!termsAccepted) {
+            alert("Please accept the terms and conditions.");
+            return;
+        }
+
+        setIsLoading(true);
+
+        const supabase = createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+
+        if (!user) {
+            alert("Please login first");
+            setIsLoading(false);
+            return;
+        }
+
+        try {
+            let idFrontUrl = "";
+            let idBackUrl = "";
+            let id2FrontUrl = "";
+            let id2BackUrl = "";
+            let selfieUrl = "";
+
+            // Upload Doc 1 Files
+            if (idFrontFile) idFrontUrl = await uploadFile(idFrontFile, `${user.id}/id`);
+            if (idBackFile) idBackUrl = await uploadFile(idBackFile, `${user.id}/id`);
+
+            // Upload Doc 2 Files
+            if (id2FrontFile) id2FrontUrl = await uploadFile(id2FrontFile, `${user.id}/id2`);
+            if (id2BackFile) id2BackUrl = await uploadFile(id2BackFile, `${user.id}/id2`);
+
+            // Handle Selfie Upload
+            if (selfieFile) {
+                selfieUrl = await uploadFile(selfieFile, `${user.id}/selfie`);
+            } else if (selfieImage) {
+                // Convert Data URL to File
+                const res = await fetch(selfieImage);
+                const blob = await res.blob();
+                const file = new File([blob], "selfie.jpg", { type: "image/jpeg" });
+                selfieUrl = await uploadFile(file, `${user.id}/selfie`);
+            }
+
+            const { error } = await supabase.from('kyc').insert([{
+                user_id: user.id,
+                user_name: name,
+                document_type: docType,
+                id_number: idNumber,
+                dob: dob,
+                status: "pending",
+                avatar: user.user_metadata?.avatar_url || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=100",
+                details: {
+                    phone,
+                    phone2, // Secondary Mobile
+                    address,
+                    city,
+                    state,
+                    pincode,
+                    country,
+                    id_front_url: idFrontUrl,
+                    id_back_url: idBackUrl,
+                    // Secondary ID Details
+                    document_type_2: docType2,
+                    id_number_2: idNumber2,
+                    id_front_url_2: id2FrontUrl,
+                    id_back_url_2: id2BackUrl,
+                    selfie_url: selfieUrl,
+                    rejection_reason: ""
+                }
+            }]);
+
+            if (error) throw error;
+            setSubmitted(true);
+            setStatus('pending');
+        } catch (err) {
+            console.error(err);
+            alert("Failed to submit verification. Please try again.");
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, setFile: (f: File | null) => void) => {
@@ -28,10 +258,18 @@ export default function KYCPage() {
         }
     };
 
+    const handleSelfieUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (e.target.files && e.target.files[0]) {
+            const file = e.target.files[0];
+            setSelfieFile(file);
+            setSelfieImage(URL.createObjectURL(file));
+        }
+    };
+
     const detectLocation = () => {
         setIsLocating(true);
         if (!navigator.geolocation) {
-            alert("Geolocation is not supported by your browser");
+            alert("Geolocation is not supported");
             setIsLocating(false);
             return;
         }
@@ -43,288 +281,347 @@ export default function KYCPage() {
                     const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
                     const data = await response.json();
 
-                    if (data && data.display_name) {
-                        setAddress(data.display_name);
+                    if (data && data.address) {
+                        setAddress(data.display_name || "");
+                        setCity(data.address.city || data.address.town || data.address.village || "");
+                        setState(data.address.state || "");
+                        setPincode(data.address.postcode || "");
                     }
                 } catch (error) {
                     console.error("Error fetching address:", error);
-                    alert("Failed to fetch address details.");
                 } finally {
                     setIsLocating(false);
                 }
             },
-            (error) => {
-                console.error("Geolocation error:", error);
-                alert("Unable to retrieve your location. Please check your permissions.");
+            () => {
+                alert("Location access denied");
                 setIsLocating(false);
             }
         );
     };
 
+    const handleRetry = () => {
+        setSubmitted(false);
+        setStatus('pending');
+        setCurrentStep(1);
+        // Retain form data for editing
+    };
+
     if (submitted) {
         return (
             <div className="min-h-screen bg-[#050505] flex items-center justify-center p-4 relative overflow-hidden">
-                {/* Background Grid */}
-                <div className="absolute inset-0 bg-[linear-gradient(rgba(57,255,20,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(57,255,20,0.03)_1px,transparent_1px)] bg-[size:40px_40px] [mask-image:radial-gradient(ellipse_60%_60%_at_50%_50%,#000_70%,transparent_100%)] pointer-events-none" />
+                <div className="absolute inset-0 bg-[linear-gradient(rgba(57,255,20,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(57,255,20,0.03)_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none" />
 
                 <motion.div
                     initial={{ scale: 0.9, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
-                    className="max-w-md w-full bg-[#0a0a0a] border border-[#39ff14]/30 rounded-2xl p-8 text-center relative z-10 box-glow-green"
+                    className={`max-w-md w-full bg-[#0a0a0a] border rounded-2xl p-8 text-center relative z-10 ${status === 'rejected' ? 'border-red-500/30' : 'border-[#39ff14]/30 box-glow-green'}`}
                 >
-                    <div className="w-24 h-24 bg-[#39ff14]/10 rounded-full flex items-center justify-center mx-auto mb-6 text-[#39ff14] relative">
-                        <motion.div
-                            animate={{ scale: [1, 1.2, 1], opacity: [0.5, 0, 0.5] }}
-                            transition={{ duration: 2, repeat: Infinity }}
-                            className="absolute inset-0 bg-[#39ff14]/20 rounded-full"
-                        />
-                        <ShieldCheck size={48} />
+                    <div className={`w-24 h-24 rounded-full flex items-center justify-center mx-auto mb-6 relative ${status === 'rejected' ? 'bg-red-500/10 text-red-500' : 'bg-[#39ff14]/10 text-[#39ff14]'}`}>
+                        {status === 'pending' && (
+                            <motion.div
+                                animate={{ scale: [1, 1.2, 1], opacity: [0.5, 0, 0.5] }}
+                                transition={{ duration: 2, repeat: Infinity }}
+                                className="absolute inset-0 bg-current opacity-20 rounded-full"
+                            />
+                        )}
+                        {status === 'rejected' ? <AlertCircle size={48} /> : <ShieldCheck size={48} />}
                     </div>
-                    <h2 className="text-3xl font-black text-white mb-2 tracking-tight">IDENTITY VERIFIED</h2>
-                    <p className="text-gray-400 mb-8">
-                        Your documents have been securely transmitted to our encrypted vault. Verification usually takes less than <span className="text-[#39ff14]">2 hours</span>.
+
+                    <h2 className="text-3xl font-black text-white mb-2 tracking-tight">
+                        {status === 'pending' ? 'VERIFICATION PENDING' : status === 'rejected' ? 'VERIFICATION FAILED' : 'IDENTITY VERIFIED'}
+                    </h2>
+
+                    <p className="text-gray-400 mb-8 lowercase font-mono text-sm tracking-tight">
+                        {status === 'pending' && <>Your biometric data is under analysis. <br /> Estimated time: <span className="text-[#39ff14]">5-24 Hours</span>.</>}
+                        {status === 'rejected' && <>Reason: <span className="text-red-500 font-bold">{rejectionReason}</span></>}
+                        {status === 'approved' && <>Access Granted. Welcome to Console Zone.</>}
                     </p>
-                    <button
-                        onClick={() => window.location.href = '/'}
-                        className="w-full py-4 bg-[#39ff14] text-black font-bold rounded-xl hover:bg-[#2ecc12] transition-all transform hover:scale-[1.02] flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(57,255,20,0.3)]"
-                    >
-                        RETURN TO HUB <ChevronRight size={18} />
-                    </button>
+
+                    {status === 'rejected' ? (
+                        <button onClick={handleRetry} className="w-full py-4 bg-red-500 text-white font-bold rounded-xl hover:bg-red-600 transition-all flex items-center justify-center gap-2">
+                            <RefreshCw size={18} /> RETRY VERIFICATION
+                        </button>
+                    ) : (
+                        <button onClick={() => window.location.href = '/'} className="w-full py-4 bg-[#39ff14] text-black font-bold rounded-xl hover:bg-[#2ecc12] transition-all flex items-center justify-center gap-2">
+                            RETURN TO HUB <ChevronRight size={18} />
+                        </button>
+                    )}
                 </motion.div>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-[#030303] flex flex-col lg:flex-row text-white pt-[60px] lg:pt-0 overflow-hidden">
-
-            {/* LEFT COLUMN: VISUALS (Sticky on Desktop) */}
+        <div className="min-h-screen bg-[#030303] flex flex-col lg:flex-row text-white pt-[60px] lg:pt-0 overflow-hidden font-sans">
+            {/* LEFT COLUMN */}
             <div className="lg:w-5/12 relative hidden lg:flex flex-col justify-center p-12 overflow-hidden border-r border-white/5 bg-[#050505]">
-                {/* Background Effects */}
-                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-[#A855F7]/10 via-transparent to-transparent opacity-50" />
-                <div className="absolute bottom-0 right-0 w-[500px] h-[500px] bg-[#A855F7]/5 rounded-full blur-[100px]" />
-
                 <div className="relative z-10">
-                    <div className="mb-12 inline-block">
-                        <div className="flex items-center gap-3 px-4 py-2 bg-white/5 rounded-full border border-white/10 backdrop-blur-sm">
-                            <span className="relative flex h-3 w-3">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#39ff14] opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-3 w-3 bg-[#39ff14]"></span>
-                            </span>
-                            <span className="text-xs font-mono text-[#39ff14] tracking-wider">SECURE CONNECTION ESTABLISHED</span>
-                        </div>
-                    </div>
-
-                    <h1 className="text-6xl font-black mb-6 leading-tight">
+                    <h1 className="text-6xl font-black mb-6 leading-tight italic">
                         <span className="text-transparent bg-clip-text bg-gradient-to-r from-white to-gray-500 uppercase tracking-tighter">CITIZEN</span><br />
-                        <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#A855F7] to-[#FFFFFF]">VERIFICATION</span>
+                        <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#A855F7] to-[#FFFFFF]">CLEARANCE</span>
                     </h1>
 
-                    <p className="text-lg text-gray-400 mb-12 max-w-md leading-relaxed">
-                        To ensure the safety of our premium console fleet, we require a one-time identity verification. Your data is encrypted with military-grade protocols.
-                    </p>
-
-                    <div className="grid gap-6 max-w-sm">
-                        <div className="flex items-center gap-4 p-4 bg-white/5 rounded-xl border border-white/5 hover:border-[#A855F7]/30 transition-colors">
-                            <div className="p-3 bg-[#A855F7]/20 rounded-lg text-[#A855F7]">
-                                <Scan size={24} />
+                    <div className="space-y-8 mt-12">
+                        {[
+                            { step: 1, label: "Personal Info", desc: "Identity vectors" },
+                            { step: 2, label: "Doc Upload", desc: "Govt ID Proof" },
+                            { step: 3, label: "Face Scan", desc: "Liveness Check" },
+                            { step: 4, label: "Review", desc: "Final Submit" }
+                        ].map((s) => (
+                            <div key={s.step} className={`flex items-start gap-4 transition-all duration-500 ${currentStep >= s.step ? 'opacity-100' : 'opacity-30'}`}>
+                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black border-2 ${currentStep === s.step ? 'bg-[#A855F7] border-[#A855F7] text-white' : currentStep > s.step ? 'bg-[#39ff14] border-[#39ff14] text-black' : 'border-white/10 text-gray-600'}`}>
+                                    {currentStep > s.step ? <CheckCircle2 size={20} /> : s.step}
+                                </div>
+                                <div>
+                                    <h3 className="font-bold uppercase tracking-tight text-sm">{s.label}</h3>
+                                    <p className="text-[10px] text-gray-500 font-mono tracking-widest uppercase">{s.desc}</p>
+                                </div>
                             </div>
-                            <div>
-                                <h3 className="font-bold uppercase tracking-tight">AI-Powered Check</h3>
-                                <p className="text-xs text-gray-400 font-mono">Instant document analysis</p>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-4 p-4 bg-white/5 rounded-xl border border-white/5 hover:border-[#39ff14]/30 transition-colors">
-                            <div className="p-3 bg-[#39ff14]/20 rounded-lg text-[#39ff14]">
-                                <Fingerprint size={24} />
-                            </div>
-                            <div>
-                                <h3 className="font-bold uppercase tracking-tight">Biometric Match</h3>
-                                <p className="text-xs text-gray-400 font-mono">Face liveness detection</p>
-                            </div>
-                        </div>
+                        ))}
                     </div>
-                </div>
-
-                {/* Decorative Elements */}
-                <div className="absolute top-1/2 right-[-100px] w-64 h-64 border border-white/5 rounded-full flex items-center justify-center animate-[spin_10s_linear_infinite]">
-                    <div className="w-48 h-48 border border-white/10 rounded-full border-t-[#A855F7]" />
                 </div>
             </div>
 
-            {/* RIGHT COLUMN: FORM (Scrollable) */}
+            {/* RIGHT COLUMN */}
             <div className="lg:w-7/12 relative h-full lg:h-screen lg:overflow-y-auto bg-[#030303]">
-                <div className="min-h-full p-6 md:p-12 lg:p-24 max-w-3xl mx-auto flex flex-col justify-center">
+                <div className="min-h-full p-6 md:p-12 lg:p-24 max-w-2xl mx-auto flex flex-col justify-center">
 
-                    {/* Mobile Header */}
-                    <div className="lg:hidden mb-12">
-                        <h1 className="text-4xl font-black mb-2 text-transparent bg-clip-text bg-gradient-to-r from-[#A855F7] to-[#FFFFFF] uppercase tracking-tighter">KYC PORTAL</h1>
-                        <p className="text-gray-400 font-mono text-sm">Complete verification to unlock rentals.</p>
-                    </div>
+                    <form onSubmit={handleSubmit} className="space-y-10">
+                        <AnimatePresence mode="wait">
+                            {currentStep === 1 && (
+                                <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
+                                    <h2 className="text-3xl font-black uppercase italic tracking-tighter">Identity <span className="text-[#A855F7]">Matrix</span></h2>
 
-                    <form onSubmit={handleSubmit} className="space-y-8">
-
-                        {/* Section 1: Identity */}
-                        <div className="space-y-6">
-                            <div className="flex items-center gap-3 mb-6">
-                                <div className="w-8 h-8 rounded-lg bg-[#A855F7] flex items-center justify-center text-white font-black">1</div>
-                                <h2 className="text-xl font-black tracking-widest uppercase italic">Personal Identity</h2>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div className="group">
-                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2 block group-focus-within:text-[#A855F7] transition-colors">Full Legal Name</label>
-                                    <div className={`relative bg-[#0A0A0A] border rounded-xl overflow-hidden transition-all duration-300 ${activeField === 'name' ? 'border-[#A855F7] shadow-[0_0_20px_rgba(168,85,247,0.1)]' : 'border-white/10'}`}>
-                                        <div className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">
-                                            <User size={18} />
+                                    <div className="space-y-4">
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <input required type="text" value={name} onChange={e => setName(e.target.value)} className="bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7]" placeholder="Full Name (As per ID)" />
+                                            <input required type="date" value={dob} onChange={e => setDob(e.target.value)} className="bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7] text-gray-400" />
                                         </div>
-                                        <input
-                                            required
-                                            type="text"
-                                            placeholder="John Doe"
-                                            onFocus={() => setActiveField('name')}
-                                            onBlur={() => setActiveField(null)}
-                                            className="w-full bg-transparent p-4 pl-12 text-white outline-none placeholder:text-gray-700"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="group">
-                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2 block group-focus-within:text-[#A855F7] transition-colors">Mobile Number</label>
-                                    <div className={`relative bg-[#0A0A0A] border rounded-xl overflow-hidden transition-all duration-300 ${activeField === 'phone' ? 'border-[#A855F7] shadow-[0_0_20px_rgba(168,85,247,0.1)]' : 'border-white/10'}`}>
-                                        <div className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">
-                                            <Phone size={18} />
-                                        </div>
-                                        <input
-                                            required
-                                            type="tel"
-                                            placeholder="+91"
-                                            onFocus={() => setActiveField('phone')}
-                                            onBlur={() => setActiveField(null)}
-                                            className="w-full bg-transparent p-4 pl-12 text-white outline-none placeholder:text-gray-700"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="group">
-                                <div className="flex justify-between items-center mb-2">
-                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-widest ml-1 group-focus-within:text-[#A855F7] transition-colors">Residential Address</label>
-                                    <button
-                                        type="button"
-                                        onClick={detectLocation}
-                                        disabled={isLocating}
-                                        className="text-xs font-black text-[#A855F7] hover:text-[#A855F7]/80 flex items-center gap-1 disabled:opacity-50 uppercase tracking-widest"
-                                    >
-                                        {isLocating ? <Loader2 size={12} className="animate-spin" /> : <MapPin size={12} />}
-                                        {isLocating ? "Locating..." : "Use Current Location"}
-                                    </button>
-                                </div>
-                                <div className={`relative bg-[#0A0A0A] border rounded-xl overflow-hidden transition-all duration-300 ${activeField === 'address' ? 'border-[#A855F7] shadow-[0_0_20px_rgba(168,85,247,0.1)]' : 'border-white/10'}`}>
-                                    <div className="absolute left-4 top-4 text-gray-500">
-                                        <MapPin size={18} />
-                                    </div>
-                                    <textarea
-                                        required
-                                        rows={3}
-                                        placeholder="Full delivery address"
-                                        value={address}
-                                        onChange={(e) => setAddress(e.target.value)}
-                                        onFocus={() => setActiveField('address')}
-                                        onBlur={() => setActiveField(null)}
-                                        className="w-full bg-transparent p-4 pl-12 text-white outline-none placeholder:text-gray-700 resize-none"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Divider */}
-                        <div className="h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-
-                        {/* Section 2: Documents */}
-                        <div className="space-y-6">
-                            <div className="flex items-center gap-3 mb-6">
-                                <div className="w-8 h-8 rounded-lg bg-[#A855F7] flex items-center justify-center text-white font-black">2</div>
-                                <h2 className="text-xl font-black tracking-widest uppercase italic">Document Upload</h2>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                {/* ID Card Upload */}
-                                <div>
-                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2 block">Government ID</label>
-                                    <div className={`relative group cursor-pointer border-2 border-dashed rounded-xl p-8 text-center transition-all ${idFile ? 'border-[#39ff14] bg-[#39ff14]/5' : 'border-white/10 hover:border-[#A855F7] hover:bg-white/5'}`}>
-                                        <input type="file" className="absolute inset-0 opacity-0 cursor-pointer" onChange={(e) => handleFileChange(e, setIdFile)} accept="image/*,.pdf" />
-
-                                        {idFile ? (
-                                            <div className="flex flex-col items-center">
-                                                <div className="w-12 h-12 bg-[#39ff14]/20 rounded-full flex items-center justify-center text-[#39ff14] mb-2">
-                                                    <CheckCircle2 size={24} />
-                                                </div>
-                                                <p className="text-sm font-bold text-white truncate max-w-full px-4 font-mono">{idFile.name}</p>
-                                                <p className="text-xs text-[#39ff14] mt-1 font-black uppercase tracking-widest">Authenticated</p>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className="relative">
+                                                <input required type="tel" value={phone} onChange={e => setPhone(e.target.value)} disabled={isOtpVerified} className={`w-full bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7] ${isOtpVerified ? 'text-green-500 border-green-500/50' : ''}`} placeholder="Primary Mobile" />
+                                                {phone.length > 9 && !isOtpVerified && !showOtpInput && (
+                                                    <button type="button" onClick={sendIdxOtp} className="absolute right-2 top-2 bottom-2 px-3 bg-[#A855F7] text-white text-[10px] font-black uppercase rounded-lg">Verify</button>
+                                                )}
+                                                {isOtpVerified && <CheckCircle2 size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-green-500" />}
                                             </div>
-                                        ) : (
-                                            <div className="flex flex-col items-center">
-                                                <div className="w-12 h-12 bg-[#A855F7]/10 rounded-full flex items-center justify-center text-[#A855F7] mb-3 group-hover:scale-110 transition-transform">
-                                                    <FileCheck size={24} />
-                                                </div>
-                                                <p className="text-gray-300 font-black text-xs uppercase tracking-widest">Upload Aadhar / Voter ID</p>
-                                                <p className="text-[10px] text-gray-500 mt-2 font-mono">PDF, JPG up to 5MB</p>
+                                            <input required type="tel" value={phone2} onChange={e => setPhone2(e.target.value)} className="bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7]" placeholder="Secondary Mobile" />
+                                        </div>
+                                        <div className="grid grid-cols-1">
+                                            <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7]" placeholder="Email Address" />
+                                        </div>
+
+                                        {showOtpInput && (
+                                            <div className="flex gap-2 animate-in fade-in slide-in-from-top-2">
+                                                <input type="text" placeholder="Enter OTP (1234)" className="flex-1 bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7] tracking-widest text-center" />
+                                                <button type="button" onClick={verifyIdxOtp} className="px-6 bg-[#A855F7] text-white font-black uppercase rounded-xl">Confirm</button>
                                             </div>
                                         )}
-                                    </div>
-                                </div>
 
-                                {/* Selfie Upload */}
-                                <div>
-                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2 block">Live Selfie</label>
-                                    <div className={`relative group cursor-pointer border-2 border-dashed rounded-xl p-8 text-center transition-all ${selfieFile ? 'border-[#39ff14] bg-[#39ff14]/5' : 'border-white/10 hover:border-[#A855F7] hover:bg-white/5'}`}>
-                                        <input type="file" className="absolute inset-0 opacity-0 cursor-pointer" onChange={(e) => handleFileChange(e, setSelfieFile)} accept="image/*" />
-
-                                        {selfieFile ? (
-                                            <div className="flex flex-col items-center">
-                                                <div className="w-12 h-12 bg-[#39ff14]/20 rounded-full flex items-center justify-center text-[#39ff14] mb-2">
-                                                    <CheckCircle2 size={24} />
-                                                </div>
-                                                <p className="text-sm font-bold text-white truncate max-w-full px-4 font-mono">{selfieFile.name}</p>
-                                                <p className="text-xs text-[#39ff14] mt-1 font-black uppercase tracking-widest">Authenticated</p>
+                                        <div className="space-y-2">
+                                            <div className="flex justify-between">
+                                                <label className="text-[10px] font-black uppercase text-gray-500">Residential Address</label>
+                                                <button type="button" onClick={detectLocation} className="text-[10px] font-black text-[#A855F7] flex items-center gap-1">{isLocating ? <Loader2 size={10} className="animate-spin" /> : <MapPin size={10} />} Auto-Fill</button>
                                             </div>
+                                            <textarea required rows={2} value={address} onChange={e => setAddress(e.target.value)} className="w-full bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7]" placeholder="House No, Street, Area" />
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <input required type="text" value={city} onChange={e => setCity(e.target.value)} className="bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7]" placeholder="City" />
+                                                <input required type="text" value={state} onChange={e => setState(e.target.value)} className="bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7]" placeholder="State" />
+                                                <input required type="text" value={pincode} onChange={e => setPincode(e.target.value)} className="bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7]" placeholder="Pincode" />
+                                                <input required type="text" value={country} onChange={e => setCountry(e.target.value)} className="bg-[#0A0A0A] border border-white/10 rounded-xl p-4 outline-none focus:border-[#A855F7]" placeholder="Country" />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </motion.div>
+                            )}
+
+                            {currentStep === 2 && (
+                                <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-8">
+                                    <h2 className="text-3xl font-black uppercase italic tracking-tighter">Identity <span className="text-[#A855F7]">Proofs</span></h2>
+                                    <p className="text-gray-500 text-xs uppercase tracking-widest -mt-4">Two distinct documents required</p>
+
+                                    {/* DOCUMENT 1 */}
+                                    <div className="space-y-4 p-4 border border-white/5 rounded-2xl bg-white/5">
+                                        <div className="flex justify-between items-center">
+                                            <h3 className="font-bold text-[#A855F7] uppercase tracking-wider text-sm">Primary Document</h3>
+                                            <span className="text-[10px] bg-white/10 px-2 py-1 rounded text-gray-400">DOC 01</span>
+                                        </div>
+                                        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none">
+                                            {['Aadhaar Card', 'PAN Card', 'Passport', 'Driving License'].map(type => (
+                                                <button key={`doc1-${type}`} type="button" onClick={() => setDocType(type)} className={`px-4 py-2 whitespace-nowrap rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${docType === type ? 'bg-[#A855F7] border-[#A855F7] text-white' : docType2 === type ? 'opacity-30 cursor-not-allowed border-white/10 text-gray-500' : 'bg-[#0A0A0A] border-white/10 text-gray-500'}`} disabled={docType2 === type}>
+                                                    {type}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <input required type="text" value={idNumber} onChange={e => setIdNumber(e.target.value)} className="w-full bg-[#0A0A0A] border border-white/10 rounded-xl p-3 outline-none focus:border-[#A855F7] text-sm" placeholder={`${docType} Number`} />
+
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className={`border-2 border-dashed rounded-xl p-4 text-center ${idFrontFile ? 'border-[#39ff14] bg-[#39ff14]/5' : 'border-white/10'}`}>
+                                                <input type="file" className="hidden" id="front-id" onChange={e => handleFileChange(e, setIdFrontFile)} />
+                                                <label htmlFor="front-id" className="cursor-pointer block">
+                                                    {idFrontFile ? <CheckCircle2 className="mx-auto text-[#39ff14] mb-2" size={20} /> : <FileCheck className="mx-auto text-gray-600 mb-2" size={20} />}
+                                                    <p className="text-[10px] font-black uppercase">{idFrontFile ? 'Loaded' : 'Front'}</p>
+                                                </label>
+                                            </div>
+                                            <div className={`border-2 border-dashed rounded-xl p-4 text-center ${idBackFile ? 'border-[#39ff14] bg-[#39ff14]/5' : 'border-white/10'}`}>
+                                                <input type="file" className="hidden" id="back-id" onChange={e => handleFileChange(e, setIdBackFile)} />
+                                                <label htmlFor="back-id" className="cursor-pointer block">
+                                                    {idBackFile ? <CheckCircle2 className="mx-auto text-[#39ff14] mb-2" size={20} /> : <FileCheck className="mx-auto text-gray-600 mb-2" size={20} />}
+                                                    <p className="text-[10px] font-black uppercase">{idBackFile ? 'Loaded' : 'Back'}</p>
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* DOCUMENT 2 */}
+                                    <div className="space-y-4 p-4 border border-white/5 rounded-2xl bg-white/5">
+                                        <div className="flex justify-between items-center">
+                                            <h3 className="font-bold text-[#A855F7] uppercase tracking-wider text-sm">Secondary Document</h3>
+                                            <span className="text-[10px] bg-white/10 px-2 py-1 rounded text-gray-400">DOC 02</span>
+                                        </div>
+                                        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-none">
+                                            {['Aadhaar Card', 'PAN Card', 'Passport', 'Driving License'].map(type => (
+                                                <button key={`doc2-${type}`} type="button" onClick={() => setDocType2(type)} className={`px-4 py-2 whitespace-nowrap rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${docType2 === type ? 'bg-[#A855F7] border-[#A855F7] text-white' : docType === type ? 'opacity-30 cursor-not-allowed border-white/10 text-gray-500' : 'bg-[#0A0A0A] border-white/10 text-gray-500'}`} disabled={docType === type}>
+                                                    {type}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <input required type="text" value={idNumber2} onChange={e => setIdNumber2(e.target.value)} className="w-full bg-[#0A0A0A] border border-white/10 rounded-xl p-3 outline-none focus:border-[#A855F7] text-sm" placeholder={`${docType2} Number`} />
+
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className={`border-2 border-dashed rounded-xl p-4 text-center ${id2FrontFile ? 'border-[#39ff14] bg-[#39ff14]/5' : 'border-white/10'}`}>
+                                                <input type="file" className="hidden" id="front-id-2" onChange={e => handleFileChange(e, setId2FrontFile)} />
+                                                <label htmlFor="front-id-2" className="cursor-pointer block">
+                                                    {id2FrontFile ? <CheckCircle2 className="mx-auto text-[#39ff14] mb-2" size={20} /> : <FileCheck className="mx-auto text-gray-600 mb-2" size={20} />}
+                                                    <p className="text-[10px] font-black uppercase">{id2FrontFile ? 'Loaded' : 'Front'}</p>
+                                                </label>
+                                            </div>
+                                            <div className={`border-2 border-dashed rounded-xl p-4 text-center ${id2BackFile ? 'border-[#39ff14] bg-[#39ff14]/5' : 'border-white/10'}`}>
+                                                <input type="file" className="hidden" id="back-id-2" onChange={e => handleFileChange(e, setId2BackFile)} />
+                                                <label htmlFor="back-id-2" className="cursor-pointer block">
+                                                    {id2BackFile ? <CheckCircle2 className="mx-auto text-[#39ff14] mb-2" size={20} /> : <FileCheck className="mx-auto text-gray-600 mb-2" size={20} />}
+                                                    <p className="text-[10px] font-black uppercase">{id2BackFile ? 'Loaded' : 'Back'}</p>
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <p className="text-[10px] text-gray-500 text-center">Ensure all 4 images are clear. <br /> Max 5MB per file.</p>
+                                </motion.div>
+                            )}
+
+                            {currentStep === 3 && (
+                                <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
+                                    <h2 className="text-3xl font-black uppercase italic tracking-tighter">Live <span className="text-[#A855F7]">Verification</span></h2>
+
+                                    <div className="bg-[#0A0A0A] border border-white/10 rounded-2xl overflow-hidden relative aspect-video flex items-center justify-center">
+                                        {selfieImage ? (
+                                            <img src={selfieImage} className="w-full h-full object-cover" />
+                                        ) : showCamera ? (
+                                            <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover transform scale-x-[-1]" /> // Mirror effect
                                         ) : (
-                                            <div className="flex flex-col items-center">
-                                                <div className="w-12 h-12 bg-[#A855F7]/10 rounded-full flex items-center justify-center text-[#A855F7] mb-3 group-hover:scale-110 transition-transform">
-                                                    <User size={24} />
-                                                </div>
-                                                <p className="text-gray-300 font-black text-xs uppercase tracking-widest">Upload Selfie with ID</p>
-                                                <p className="text-[10px] text-gray-500 mt-2 font-mono">Face clearly visible</p>
+                                            <div className="text-center">
+                                                <Scan size={48} className="mx-auto text-gray-600 mb-4" />
+                                                <p className="text-gray-500 text-sm">Face Verification Required</p>
                                             </div>
                                         )}
+
+                                        {/* Overlay Frame */}
+                                        {showCamera && !selfieImage && (
+                                            <div className="absolute inset-0 border-[4px] border-[#A855F7]/30 rounded-full m-12 pointer-events-none" />
+                                        )}
                                     </div>
-                                </div>
-                            </div>
 
-                            <div className="bg-[#39ff14]/5 border border-[#39ff14]/10 rounded-lg p-4 flex items-start gap-3">
-                                <AlertCircle size={18} className="text-[#39ff14] mt-0.5" />
-                                <div className="text-xs text-gray-400 font-mono">
-                                    <span className="text-[#39ff14] font-black uppercase tracking-widest block mb-1">Privacy Guarantee</span>
-                                    Your ID is only used for verification and is automatically deleted from our servers 30 days after your rental period ends.
-                                </div>
-                            </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        {!showCamera && !selfieImage && (
+                                            <>
+                                                <button type="button" onClick={startCamera} className="py-4 bg-[#A855F7] text-white font-black uppercase text-xs rounded-xl hover:brightness-110">Open Camera</button>
+                                                <label className="py-4 border border-white/10 text-gray-400 font-black uppercase text-xs rounded-xl flex items-center justify-center cursor-pointer hover:bg-white/5">
+                                                    Upload File
+                                                    <input type="file" accept="image/*" className="hidden" onChange={handleSelfieUpload} />
+                                                </label>
+                                            </>
+                                        )}
+
+                                        {showCamera && (
+                                            <>
+                                                <button type="button" onClick={stopCamera} className="py-4 border border-red-500/20 text-red-500 font-black uppercase text-xs rounded-xl">Cancel</button>
+                                                <button type="button" onClick={capturePhoto} className="py-4 bg-[#39ff14] text-black font-black uppercase text-xs rounded-xl hover:brightness-110">Capture</button>
+                                            </>
+                                        )}
+
+                                        {selfieImage && (
+                                            <button type="button" onClick={() => { setSelfieImage(null); setSelfieFile(null); }} className="col-span-2 py-4 border border-white/10 text-white font-black uppercase text-xs rounded-xl hover:bg-white/5">Retake Photo</button>
+                                        )}
+                                    </div>
+                                    <ul className="text-[10px] text-gray-500 list-disc pl-4 space-y-1">
+                                        <li>Ensure good lighting</li>
+                                        <li>No glasses or masks</li>
+                                        <li>Look straight at the camera</li>
+                                    </ul>
+                                </motion.div>
+                            )}
+
+                            {currentStep === 4 && (
+                                <motion.div key="step4" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
+                                    <h2 className="text-3xl font-black uppercase italic tracking-tighter">Final <span className="text-[#A855F7]">Review</span></h2>
+
+                                    <div className="bg-[#0A0A0A] border border-white/10 rounded-2xl p-6 text-sm space-y-4">
+                                        <div className="flex justify-between border-b border-white/5 pb-2">
+                                            <span className="text-gray-500">Name</span>
+                                            <span className="font-bold">{name}</span>
+                                        </div>
+                                        <div className="flex justify-between border-b border-white/5 pb-2">
+                                            <span className="text-gray-500">Mobiles</span>
+                                            <div className="text-right">
+                                                <p className="font-bold">{phone}</p>
+                                                <p className="text-xs text-gray-400">{phone2}</p>
+                                            </div>
+                                        </div>
+                                        <div className="flex justify-between border-b border-white/5 pb-2">
+                                            <span className="text-gray-500">ID Types</span>
+                                            <div className="text-right">
+                                                <p className="font-bold">{docType}</p>
+                                                <p className="text-xs text-gray-400">{docType2}</p>
+                                            </div>
+                                        </div>
+                                        <div className="flex justify-between border-b border-white/5 pb-2">
+                                            <span className="text-gray-500">Address</span>
+                                            <span className="font-bold text-right w-1/2 truncate">{address}, {city}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pt-2">
+                                            <span className="text-gray-500">Selfie</span>
+                                            {selfieImage && <img src={selfieImage} className="w-10 h-10 rounded-full object-cover border border-white/20" />}
+                                        </div>
+                                    </div>
+
+                                    <label className="flex items-start gap-3 cursor-pointer group p-4 border border-white/5 rounded-xl hover:bg-white/5 transition-all">
+                                        <input type="checkbox" checked={termsAccepted} onChange={e => setTermsAccepted(e.target.checked)} className="mt-1 accent-[#A855F7]" />
+                                        <span className="text-[10px] text-gray-500 uppercase font-bold leading-relaxed group-hover:text-gray-300">
+                                            I confirm the information is accurate and give consent for identity verification processing.
+                                        </span>
+                                    </label>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+
+                        <div className="flex gap-4 pt-4">
+                            {currentStep > 1 && (
+                                <button type="button" onClick={prevStep} className="px-8 py-4 border border-white/10 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-white/5">
+                                    Back
+                                </button>
+                            )}
+                            <button
+                                type="submit"
+                                disabled={isLoading}
+                                className="flex-1 py-4 bg-[#A855F7] text-white font-black text-sm rounded-xl hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 uppercase tracking-widest shadow-lg shadow-[#A855F7]/20"
+                            >
+                                {isLoading ? <Loader2 className="animate-spin" /> : currentStep === 4 ? "Submit Application" : "Next Step"}
+                                <ChevronRight size={16} className={currentStep === 4 ? 'hidden' : ''} />
+                            </button>
                         </div>
-
-                        <button
-                            type="submit"
-                            className="w-full py-5 bg-[#A855F7] text-white font-black text-lg rounded-xl shadow-[0_4px_30px_rgba(168,85,247,0.3)] hover:shadow-[0_4px_40px_rgba(168,85,247,0.5)] transition-all transform hover:-translate-y-1 relative overflow-hidden group uppercase tracking-[0.2em]"
-                        >
-                            <span className="relative z-10 flex items-center justify-center gap-2">
-                                Initiate Verification <Scan size={20} />
-                            </span>
-                            <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300" />
-                        </button>
                     </form>
-
-                    <p className="text-center text-[10px] text-gray-600 mt-6 uppercase tracking-widest">
-                        Combating Fraud • Securing Assets • Trusting Gamers
-                    </p>
                 </div>
             </div>
         </div>

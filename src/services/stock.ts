@@ -1,6 +1,15 @@
 
 import { useState, useEffect } from 'react';
 
+export interface StockUnit {
+    id: string;
+    serialNumber: string;
+    condition: 'new' | 'good' | 'fair' | 'poor';
+    status: 'available' | 'rented' | 'maintenance' | 'retired';
+    lastMaintenance?: string;
+    notes?: string;
+}
+
 export interface StockItem {
     id: string;
     name: string;
@@ -11,6 +20,10 @@ export interface StockItem {
     lowStockAlert?: boolean;
     maxControllers?: number;
     extraControllerEnabled?: boolean;
+    units?: StockUnit[];
+    basePrice: number;
+    category: string;
+    availabilityStatus: 'available' | 'unavailable' | 'coming-soon';
 }
 
 const STOCK_KEY = 'CONSOLE_STOCK_DATA';
@@ -22,44 +35,56 @@ const DEFAULT_STOCK: StockItem[] = [
         name: 'PS5 Disc Edition',
         total: 12,
         rented: 8,
-        image: '/assets/products/ps5-console.png',
+        image: '/images/products/ps5.png',
         label: 'PS5 Disc',
         lowStockAlert: true,
         maxControllers: 4,
-        extraControllerEnabled: true
+        extraControllerEnabled: true,
+        basePrice: 4499,
+        category: 'Console',
+        availabilityStatus: 'available'
     },
     {
         id: 'ps5-digital',
         name: 'PS5 Digital Edition',
         total: 8,
         rented: 3,
-        image: '/assets/products/ps5-digital.png',
+        image: '/images/products/ps5.png',
         label: 'PS5 Digital',
         lowStockAlert: true,
         maxControllers: 4,
-        extraControllerEnabled: true
+        extraControllerEnabled: true,
+        basePrice: 3999,
+        category: 'Console',
+        availabilityStatus: 'available'
     },
     {
         id: 'xbox-series-x',
         name: 'Xbox Series X',
         total: 6,
         rented: 2,
-        image: '/assets/products/xbox-series-x.png',
+        image: '/images/products/xbox.png',
         label: 'Series X',
         lowStockAlert: true,
         maxControllers: 4,
-        extraControllerEnabled: true
+        extraControllerEnabled: true,
+        basePrice: 3999,
+        category: 'Console',
+        availabilityStatus: 'available'
     },
     {
         id: 'ps4-slim',
         name: 'PS4 Slim',
         total: 15,
         rented: 12,
-        image: '/assets/products/ps4-console.png',
+        image: '/images/products/ps5.png',
         label: 'PS4 Slim',
         lowStockAlert: false,
         maxControllers: 4,
-        extraControllerEnabled: true
+        extraControllerEnabled: true,
+        basePrice: 2499,
+        category: 'Console',
+        availabilityStatus: 'available'
     }
 ];
 
@@ -152,7 +177,7 @@ export const StockService = {
 
     addStockItem: (item: StockItem) => {
         const items = StockService.getItems();
-        items.push(item);
+        items.push({ ...item, units: item.units || [] });
         StockService.saveItems(items);
     },
 
@@ -161,6 +186,48 @@ export const StockService = {
         const index = items.findIndex(i => i.id === id);
         if (index !== -1) {
             items[index] = { ...items[index], ...data };
+            StockService.saveItems(items);
+        }
+    },
+
+    addUnit: (stockId: string, unitData: Omit<StockUnit, 'id'>) => {
+        const items = StockService.getItems();
+        const item = items.find(i => i.id === stockId);
+        if (item) {
+            if (!item.units) item.units = [];
+            const newUnit: StockUnit = {
+                ...unitData,
+                id: `unit-${Math.random().toString(36).substr(2, 9)}`
+            };
+            item.units.push(newUnit);
+            item.total = item.units.length; // Sync aggregate total with units count
+            StockService.saveItems(items);
+        }
+    },
+
+    updateUnit: (stockId: string, unitId: string, data: Partial<StockUnit>) => {
+        const items = StockService.getItems();
+        const item = items.find(i => i.id === stockId);
+        if (item && item.units) {
+            const unitIndex = item.units.findIndex(u => u.id === unitId);
+            if (unitIndex !== -1) {
+                item.units[unitIndex] = { ...item.units[unitIndex], ...data };
+
+                // Track rented count based on unit status
+                item.rented = item.units.filter(u => u.status === 'rented').length;
+
+                StockService.saveItems(items);
+            }
+        }
+    },
+
+    deleteUnit: (stockId: string, unitId: string) => {
+        const items = StockService.getItems();
+        const item = items.find(i => i.id === stockId);
+        if (item && item.units) {
+            item.units = item.units.filter(u => u.id !== unitId);
+            item.total = item.units.length; // Sync aggregate total
+            item.rented = item.units.filter(u => u.status === 'rented').length;
             StockService.saveItems(items);
         }
     }

@@ -106,7 +106,15 @@ export default function ServicesPage() {
 
             {/* Hero Section */}
             <section className="relative min-h-[60vh] w-full flex items-center justify-center overflow-hidden pt-20">
-                <div className="absolute inset-0 z-0 bg-[#050505]" />
+                {/* Background Image with Effects */}
+                <div className="absolute inset-0 z-0">
+                    <img
+                        src="/images/services-hero.png"
+                        alt="Services Hero"
+                        className="w-full h-full object-cover opacity-60 scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#050505] via-[#050505]/40 to-[#050505]" />
+                </div>
 
                 <div className="relative z-10 text-center px-4">
                     {(visualSettings?.layouts?.services?.layers?.length || 0) > 0 ? (

@@ -90,7 +90,9 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
     const [user, setUser] = useState<any>(null);
     const supabase = createClient();
 
-    // Track Auth State
+    const [kycAddress, setKycAddress] = useState<string | null>(null);
+
+    // Track Auth State & KYC
     useEffect(() => {
         const getUser = async () => {
             const { data: { session } } = await supabase.auth.getSession();
@@ -102,6 +104,23 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
                     lastName: session.user.user_metadata?.full_name?.split(' ').slice(1).join(' ') || "",
                     email: session.user.email || ""
                 }));
+
+                // Fetch KYC Record to get Verified Address
+                // Note: Mock client doesn't support chaining multiple .eq() calls well, so we fetch by ID and filter status in JS
+                const { data: kycData } = await supabase
+                    .from('kyc')
+                    .select('details, status')
+                    .eq('user_id', session.user.id)
+                    .order('submitted_at', { ascending: false })
+                    .limit(1)
+                    .single();
+
+                if (kycData?.status === 'approved' && kycData?.details?.address) {
+                    const fullAddress = `${kycData.details.address}, ${kycData.details.city || ''}, ${kycData.details.state || ''}`.replace(/,\s*,/g, ',').trim();
+                    setKycAddress(fullAddress);
+                    // Optional: pre-fill address if empty
+                    setFormData(prev => ({ ...prev, address: prev.address || fullAddress }));
+                }
             }
         };
         getUser();
@@ -173,7 +192,10 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
 
         // Base Unit Price based on plan type
         let basePrice = 0;
-        if (plan.type === 'WEEKLY') {
+        if (product?.isBundle) {
+            // Bundles have a fixed daily rate passed in product.rate
+            basePrice = days * (product.rate || 0);
+        } else if (plan.type === 'WEEKLY') {
             const weeklyPrice = product?.weeklyRate || plan.price;
             basePrice = weeklyPrice * Math.ceil(days / 7);
         } else if (plan.type === 'MONTHLY') {
@@ -265,6 +287,33 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
             }
         } else if (step === 2) {
             if (formData.firstName && formData.lastName && formData.email && formData.mobile && formData.address) {
+                // Address Validation Logic
+                if (formData.deliveryMode === 'delivery') {
+                    if (kycAddress) {
+                        console.log("🔍 Validating Address:", { input: formData.address, kyc: kycAddress });
+
+                        // Strong normalization: remove all non-alphanumeric chars
+                        const normalize = (str: string) => str.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+                        const normInput = normalize(formData.address);
+                        const normKyc = normalize(kycAddress);
+
+                        // Check if one contains the other (robust against "Street" vs "St", or extra details)
+                        // This allows "123 Main St" to match "123 Main St, Apt 4"
+                        const isMatch = normInput.includes(normKyc) || normKyc.includes(normInput);
+
+                        if (!isMatch) {
+                            console.warn("❌ Address Mismatch Blocked Action");
+                            alert(`Security Alert: Delivery address mismatch.\n\nYour Verified KYC Address:\n${kycAddress}\n\nYou entered:\n${formData.address}\n\nPlease enter an address matching your KYC records or choose 'Store Pickup'.`);
+                            return; // BLOCK PROGRESS
+                        }
+                        console.log("✅ Address Match Confirmed");
+                    } else {
+                        // Logic for when no KYC address is found (e.g. unverified user or mock data missing)
+                        console.warn("⚠️ No KYC Address found for user. Skipping address validation check.");
+                    }
+                }
+
                 setStep(3);
             } else {
                 alert("Please fill all contact details.");
@@ -276,25 +325,17 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
     const bookedDays: Date[] = [];
 
     const finalizeBooking = async () => {
-        // Create booking object
-        const newBooking = {
-            id: crypto.randomUUID(),
-            ...formData,
-            startDate: date?.from,
-            endDate: date?.to,
-            createdAt: new Date().toISOString(),
-            status: 'confirmed',
-            totalAmount: calculateTotal()
-        };
+        setIsSubmitting(true);
 
         try {
-            // Log Booking
+            // 1. Try API (Server-Side)
+            // This works for production/real DB
             const response = await fetch('/api/book', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    userId: user?.id || "guest", // or fetch from auth context
-                    productCategory: formData.selectedConsole.toUpperCase(), // 'PS5', 'PS4'
+                    userId: user?.id || "mock-user", // Ensure we have a user ID
+                    productCategory: product?.isBundle ? 'BUNDLE' : formData.selectedConsole.toUpperCase(),
                     planId: selectedPlan,
                     startDate: date?.from,
                     endDate: date?.to,
@@ -304,18 +345,49 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
                     firstName: formData.firstName,
                     lastName: formData.lastName,
                     email: formData.email,
-                    guests: formData.guests
+                    guests: formData.guests,
+                    totalAmount: calculateTotal(),
+                    bundleId: product?.isBundle ? product.id : null
                 })
             });
 
             if (!response.ok) {
-                const errorData = await response.json();
-                console.error("Booking API Failed:", errorData);
-                // Fallback to local storage if API fails (or show error)
-                // For safety/demo we'll still save locally but warn
+                console.warn("Booking API reported error (likely Mock Mode fallback needed):", await response.json());
             }
 
-            // Still save to local for redundancy/offline viewing in this demo
+            // 2. Client-Side Persistence (CRITICAL FOR MOCK/DEMO MODE)
+            // The Admin Panel reads from the client-side Supabase (which uses localStorage in mock mode).
+            // The API above cannot write to client's localStorage. 
+            // So we MUST write to Supabase directly here to ensure it shows up in Admin.
+
+            // A. Find Product ID (Best Effort)
+            const { data: products } = await supabase
+                .from('products')
+                .select('id, name')
+                .ilike('name', `%${formData.selectedConsole.replace('-', ' ')}%`)
+                .limit(1);
+
+            const productId = products?.[0]?.id || 'mock-product-id'; // Fallback
+
+            // B. Insert into Rentals
+            const { error: insertError } = await supabase
+                .from('rentals')
+                .insert({
+                    user_id: user?.id || 'mock-user',
+                    product_id: productId,
+                    start_date: date?.from?.toISOString(),
+                    end_date: date?.to?.toISOString(),
+                    status: 'active', // Immediately active for demo
+                    total_price: calculateTotal().total
+                });
+
+            if (insertError) {
+                console.error("Client-Side Supabase Insert Failed:", insertError);
+            } else {
+                console.log("✅ Demo Booking persisted to Client Storage (Admin Panel should see this now)");
+            }
+
+            // 3. Redundant LocalStorage (Legacy/Backup)
             const newBooking = {
                 id: crypto.randomUUID(),
                 ...formData,
@@ -329,7 +401,7 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
             localStorage.setItem('console-zone-bookings', JSON.stringify([...existingBookings, newBooking]));
 
         } catch (error) {
-            console.error('Failed to save booking', error);
+            console.error('Failed to finalize booking process', error);
         }
 
         setIsSubmitting(false);
@@ -358,7 +430,17 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
                 return;
             }
 
-            // 2. Open Razorpay Modal
+            // 2. Mock Order Handling (Bypass Razorpay Modal)
+            if (orderData.id?.startsWith('order_mock_')) {
+                console.log("⚠️ SIMULATION: Mock Order detected, bypassing Payment Gateway.");
+                // Simulate user interaction delay
+                setTimeout(() => {
+                    finalizeBooking();
+                }, 1000);
+                return;
+            }
+
+            // 3. Open Razorpay Modal
             const options = {
                 key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
                 amount: orderData.amount,
@@ -631,35 +713,55 @@ export default function BookingForm({ product, initialPlan = 'DAILY' }: BookingF
 
                                 <div className="relative">
                                     {/* Dropdown Trigger Button */}
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsConsoleListOpen(!isConsoleListOpen)}
-                                        className="w-full flex items-center justify-between p-3 rounded-xl border bg-[#120520] border-[#4D008C]/20 hover:border-[#A855F7]/50 transition-all text-left group"
-                                    >
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-12 h-12 rounded-lg flex items-center justify-center overflow-hidden border border-white/10 bg-black/20">
+                                    {product?.isBundle ? (
+                                        <div className="w-full flex items-center gap-3 p-3 rounded-xl border bg-primary/10 border-primary/30 text-left">
+                                            <div className="w-12 h-12 rounded-lg flex items-center justify-center overflow-hidden border border-primary/20 bg-black/20">
                                                 <img
-                                                    src={
-                                                        formData.selectedConsole.includes('ps5') ? CONSOLE_IMAGES.ps5.preview :
-                                                            formData.selectedConsole.includes('ps4') ? CONSOLE_IMAGES.ps4.preview :
-                                                                formData.selectedConsole.includes('xbox') ? CONSOLE_IMAGES.xbox.preview :
-                                                                    CONSOLE_IMAGES.default.preview
-                                                    }
-                                                    alt="Selected"
+                                                    src={product.image}
+                                                    alt={product.name}
                                                     className="w-full h-full object-cover"
                                                 />
                                             </div>
                                             <div>
-                                                <div className="text-sm font-bold text-white">
-                                                    {stockData[formData.selectedConsole]?.label || "Select Console"}
+                                                <div className="text-sm font-bold text-white uppercase tracking-wider">
+                                                    {product.name}
                                                 </div>
-                                                <div className="text-[10px] text-green-500 font-medium">
-                                                    Tap to change console
+                                                <div className="text-[10px] text-primary font-bold uppercase tracking-widest">
+                                                    SQUAD PACK BUNDLE
                                                 </div>
                                             </div>
                                         </div>
-                                        <ChevronDown className={`text-gray-400 transition-transform duration-300 ${isConsoleListOpen ? 'rotate-180' : ''}`} size={20} />
-                                    </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsConsoleListOpen(!isConsoleListOpen)}
+                                            className="w-full flex items-center justify-between p-3 rounded-xl border bg-[#120520] border-[#4D008C]/20 hover:border-[#A855F7]/50 transition-all text-left group"
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-12 h-12 rounded-lg flex items-center justify-center overflow-hidden border border-white/10 bg-black/20">
+                                                    <img
+                                                        src={
+                                                            formData.selectedConsole.includes('ps5') ? CONSOLE_IMAGES.ps5.preview :
+                                                                formData.selectedConsole.includes('ps4') ? CONSOLE_IMAGES.ps4.preview :
+                                                                    formData.selectedConsole.includes('xbox') ? CONSOLE_IMAGES.xbox.preview :
+                                                                        CONSOLE_IMAGES.default.preview
+                                                        }
+                                                        alt="Selected"
+                                                        className="w-full h-full object-cover"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <div className="text-sm font-bold text-white">
+                                                        {stockData[formData.selectedConsole]?.label || "Select Console"}
+                                                    </div>
+                                                    <div className="text-[10px] text-green-500 font-medium">
+                                                        Tap to change console
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <ChevronDown className={`text-gray-400 transition-transform duration-300 ${isConsoleListOpen ? 'rotate-180' : ''}`} size={20} />
+                                        </button>
+                                    )}
 
                                     {/* Dropdown Options List */}
                                     {isConsoleListOpen && (

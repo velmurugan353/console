@@ -11,6 +11,24 @@ export interface SiteSettings {
     maintenanceMode: boolean;
     announcement: string;
     seo: Record<string, PageSEO>;
+    security: {
+        level: 'BASIC' | 'ADVANCED' | 'PARANOID';
+        twoFactorRequired: boolean;
+        ipWhitelisting: boolean;
+        autoLockTimer: number; // minutes
+    };
+    maintenanceTickets: MaintenanceTicket[];
+}
+
+export interface MaintenanceTicket {
+    id: string;
+    product: string;
+    issue: string;
+    reportedBy: string;
+    date: string;
+    status: 'Pending' | 'In Repair' | 'Diagnostics' | 'Ready';
+    estimatedFix?: string;
+    priority: 'Low' | 'High' | 'Critical';
 }
 
 const DEFAULT_SETTINGS: SiteSettings = {
@@ -45,7 +63,35 @@ const DEFAULT_SETTINGS: SiteSettings = {
             description: "Professional repair services for controllers, consoles, and gaming hardware.",
             keywords: "ps5 repair, controller stick drift fix, console cleaning"
         }
-    }
+    },
+    security: {
+        level: 'BASIC',
+        twoFactorRequired: false,
+        ipWhitelisting: false,
+        autoLockTimer: 30
+    },
+    maintenanceTickets: [
+        {
+            id: "M-102",
+            product: "PS5 DualSense #4",
+            issue: "Stick Drift",
+            reportedBy: "Rahul K.",
+            date: "Jan 28, 2024",
+            status: "In Repair",
+            estimatedFix: "Jan 31",
+            priority: "High"
+        },
+        {
+            id: "M-104",
+            product: "Xbox Series X HDMI Port",
+            issue: "No Signal",
+            reportedBy: "Internal QC",
+            date: "Jan 25, 2024",
+            status: "Diagnostics",
+            estimatedFix: "Unknown",
+            priority: "Critical"
+        }
+    ]
 };
 
 export const getSiteSettings = (): SiteSettings => {
@@ -62,4 +108,25 @@ export const saveSiteSettings = (settings: SiteSettings) => {
 export const resetSiteSettings = () => {
     if (typeof window === 'undefined') return;
     localStorage.removeItem('site_settings');
+};
+
+export const updateMaintenanceTicketStatus = (ticketId: string, status: MaintenanceTicket['status']) => {
+    const settings = getSiteSettings();
+    const updatedTickets = settings.maintenanceTickets.map(t =>
+        t.id === ticketId ? { ...t, status } : t
+    );
+    saveSiteSettings({ ...settings, maintenanceTickets: updatedTickets });
+};
+
+export const addMaintenanceTicket = (ticket: Omit<MaintenanceTicket, 'id' | 'date' | 'status' | 'estimatedFix'> & { estimatedFix?: string }) => {
+    const settings = getSiteSettings();
+    const newTicket: MaintenanceTicket = {
+        ...ticket,
+        id: `M-${Math.floor(100 + Math.random() * 900)}`,
+        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+        status: 'Pending',
+        estimatedFix: ticket.estimatedFix || 'TBD'
+    };
+    saveSiteSettings({ ...settings, maintenanceTickets: [newTicket, ...settings.maintenanceTickets] });
+    return newTicket;
 };

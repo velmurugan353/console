@@ -115,14 +115,22 @@ export interface SaleItem {
     quantity: number;
     price: number;
     total: number;
+    tax?: number;
+    subtotal?: number;
 }
 
 export interface SaleRecord {
     id: string;
     items: SaleItem[];
     total_amount: number;
+    subtotal?: number;
+    tax_amount?: number;
     payment_method: 'cash' | 'card' | 'upi';
     status: 'completed' | 'refunded';
+    customer_name?: string;
+    customer_email?: string;
+    customer_phone?: string;
+    customer_gstin?: string;
     date: string;
     timestamp: number;
 }

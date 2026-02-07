@@ -611,13 +611,99 @@ export default function AdminToolsPage() {
                         {/* SECURITY TAB */}
                         {activeTab === 'security' && (
                             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                                <div className="bg-[#1a1a1a] border-2 border-dashed border-white/10 rounded-3xl py-20 flex flex-col items-center justify-center text-center">
-                                    <Lock size={48} className="text-gray-600 mb-6" />
-                                    <h3 className="text-xl font-black text-white uppercase tracking-tighter">Core Security Protocols</h3>
-                                    <p className="text-xs text-gray-500 max-w-xs mt-4 uppercase tracking-widest font-bold leading-relaxed">
-                                        Access control list management and biometric override systems are currently managed via primary server terminal.
-                                    </p>
-                                </div>
+                                <ControlSection title="Core Security Protocols" icon={<Lock className="text-red-500" size={20} />}>
+                                    <div className="space-y-8">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            {/* Security Level */}
+                                            <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
+                                                <label className="text-[10px] text-gray-500 uppercase font-black tracking-widest mb-4 block">Security Clearance Level</label>
+                                                <div className="flex gap-2 bg-black/50 p-1 rounded-xl w-fit">
+                                                    {(['BASIC', 'ADVANCED', 'PARANOID'] as const).map(level => (
+                                                        <button
+                                                            key={level}
+                                                            onClick={() => setSiteSettings({
+                                                                ...siteSettings,
+                                                                security: { ...siteSettings.security, level }
+                                                            })}
+                                                            className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${siteSettings.security.level === level ? 'bg-red-500 text-white shadow-lg shadow-red-500/20' : 'text-gray-400 hover:text-white'}`}
+                                                        >
+                                                            {level}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                                <p className="text-[10px] text-gray-500 mt-4 italic">
+                                                    {siteSettings.security.level === 'BASIC' && "Standard protection for public access."}
+                                                    {siteSettings.security.level === 'ADVANCED' && "Enhanced monitoring and rate limiting enabled."}
+                                                    {siteSettings.security.level === 'PARANOID' && "Maximum isolation mode. Biometric simulation required."}
+                                                </p>
+                                            </div>
+
+                                            {/* Session Timer */}
+                                            <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
+                                                <label className="text-[10px] text-gray-500 uppercase font-black tracking-widest mb-4 block">Admin Session Timeout</label>
+                                                <div className="flex items-center gap-4">
+                                                    <input
+                                                        type="number"
+                                                        value={siteSettings.security.autoLockTimer}
+                                                        onChange={(e) => setSiteSettings({
+                                                            ...siteSettings,
+                                                            security: { ...siteSettings.security, autoLockTimer: Number(e.target.value) }
+                                                        })}
+                                                        className="w-24 bg-black/50 border border-white/10 rounded-xl p-3 text-white font-bold outline-none focus:border-red-500"
+                                                    />
+                                                    <span className="text-xs font-bold text-gray-500">Minutes</span>
+                                                </div>
+                                                <p className="text-[10px] text-gray-500 mt-4">Automatically lock admin panel after inactivity.</p>
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            {/* 2FA Toggle */}
+                                            <div className="bg-white/5 border border-white/10 rounded-3xl p-6 flex items-center justify-between">
+                                                <div>
+                                                    <h4 className="text-white font-black text-sm uppercase tracking-tighter">Enforce 2FA</h4>
+                                                    <p className="text-[10px] text-gray-500 mt-1 uppercase tracking-widest font-bold">Require multi-factor for all admins</p>
+                                                </div>
+                                                <button
+                                                    onClick={() => setSiteSettings({
+                                                        ...siteSettings,
+                                                        security: { ...siteSettings.security, twoFactorRequired: !siteSettings.security.twoFactorRequired }
+                                                    })}
+                                                    className={`w-14 h-8 rounded-full transition-all flex items-center p-1 ${siteSettings.security.twoFactorRequired ? 'bg-green-500' : 'bg-gray-800'}`}
+                                                >
+                                                    <div className={`w-6 h-6 rounded-full bg-white transform transition-transform ${siteSettings.security.twoFactorRequired ? 'translate-x-6' : 'translate-x-0'}`} />
+                                                </button>
+                                            </div>
+
+                                            {/* IP Whitelisting */}
+                                            <div className="bg-white/5 border border-white/10 rounded-3xl p-6 flex items-center justify-between">
+                                                <div>
+                                                    <h4 className="text-white font-black text-sm uppercase tracking-tighter">IP Whitelisting</h4>
+                                                    <p className="text-[10px] text-gray-500 mt-1 uppercase tracking-widest font-bold">Restrict access to known subnets</p>
+                                                </div>
+                                                <button
+                                                    onClick={() => setSiteSettings({
+                                                        ...siteSettings,
+                                                        security: { ...siteSettings.security, ipWhitelisting: !siteSettings.security.ipWhitelisting }
+                                                    })}
+                                                    className={`w-14 h-8 rounded-full transition-all flex items-center p-1 ${siteSettings.security.ipWhitelisting ? 'bg-red-500' : 'bg-gray-800'}`}
+                                                >
+                                                    <div className={`w-6 h-6 rounded-full bg-white transform transition-transform ${siteSettings.security.ipWhitelisting ? 'translate-x-6' : 'translate-x-0'}`} />
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-red-500/5 border border-red-500/10 rounded-2xl p-6 flex gap-4">
+                                            <AlertTriangle className="text-red-500 shrink-0" size={20} />
+                                            <div>
+                                                <h4 className="text-red-500 font-bold text-xs uppercase tracking-widest mb-1">Critical Warning</h4>
+                                                <p className="text-[10px] text-gray-500 leading-relaxed font-bold uppercase tracking-tighter">
+                                                    Modifying security protocols may lock out active sessions. Biometric override simulation is active for this terminal.
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </ControlSection>
                             </motion.div>
                         )}
 

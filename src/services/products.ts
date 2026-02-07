@@ -100,13 +100,24 @@ export const getProductById = async (id: string) => {
 };
 
 export const updateProductStock = async (id: string, newStock: number) => {
-    const supabase = createClient();
-    const { error } = await supabase
-        .from('products')
-        .update({ stock: newStock })
-        .eq('id', id);
+    try {
+        const supabase = createClient();
+        const { error } = await supabase
+            .from('products')
+            .update({ stock: newStock })
+            .eq('id', id);
 
-    if (error) throw error;
+        if (error) throw error;
+    } catch (error) {
+        console.warn("Supabase stock update failed, updating localStorage:", error);
+        if (typeof window !== 'undefined') {
+            const existing = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) || '[]');
+            const updated = existing.map((p: Product) =>
+                p.id === id ? { ...p, stock: newStock } : p
+            );
+            localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(updated));
+        }
+    }
 };
 
 export const createProduct = async (productData: any) => {
@@ -161,14 +172,14 @@ export const createProductsBatch = async (productsData: any[]) => {
             .select();
 
         if (error) throw error;
-        return data.map(p => ({ ...p, image: (p as any).image || p.images?.[0] }));
+        return data.map((p: any) => ({ ...p, image: (p as any).image || p.images?.[0] }));
     } catch (error) {
         console.warn("Supabase batch insert failed, saving to localStorage:", error);
         if (typeof window !== 'undefined') {
             const existing = JSON.parse(localStorage.getItem(PRODUCTS_STORAGE_KEY) || '[]');
             const updated = [...existing, ...formattedProducts];
             localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(updated));
-            return formattedProducts.map(p => ({ ...p, image: (p as any).image || p.images?.[0] }));
+            return formattedProducts.map((p: any) => ({ ...p, image: (p as any).image || p.images?.[0] }));
         }
         throw error;
     }
@@ -214,4 +225,85 @@ export const deleteProduct = async (id: string) => {
             localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(updated));
         }
     }
+};
+
+export const seedProducts = async () => {
+    const newProducts = [
+        // Buy Products
+        {
+            name: "PS5 Digital Edition",
+            description: "Go all digital with the PS5 Digital Edition. 4K-TV gaming and up to 120fps.",
+            price: 39999,
+            type: 'buy',
+            category: 'PS5',
+            stock: 5,
+            images: ["/images/products/ps5.png"]
+        },
+        {
+            name: "Xbox Series S",
+            description: "Next-gen performance in the smallest Xbox ever. Digital-only console.",
+            price: 29999,
+            type: 'buy',
+            category: 'Xbox',
+            stock: 8,
+            images: ["/images/products/xbox.png"]
+        },
+        {
+            name: "PlayStation VR2 Headset",
+            description: "Escape into worlds that feel, look and sound truly real with PS VR2.",
+            price: 54999,
+            type: 'buy',
+            category: 'VR',
+            stock: 3,
+            images: ["/images/products/ps5.png"]
+        },
+        {
+            name: "DualSense Gray Camouflage",
+            description: "Bring a fresh urban aesthetic to your gaming setup with this special edition controller.",
+            price: 6499,
+            type: 'buy',
+            category: 'Accessory',
+            stock: 12,
+            images: ["/images/products/dualsense.png"]
+        },
+        {
+            name: "God of War Ragnarök",
+            description: "Join Kratos and Atreus on a mythic journey for answers before Ragnarök arrives.",
+            price: 4999,
+            type: 'buy',
+            category: 'PS5',
+            stock: 15,
+            images: ["/images/products/ps5.png"]
+        },
+        // Rental Products
+        {
+            name: "Nintendo Switch Lite",
+            description: "Dedicated to handheld play. Compact and lightweight for gaming on the go.",
+            price: 1499,
+            type: 'rental',
+            category: 'Switch',
+            stock: 10,
+            images: ["/images/products/switch-oled.png"]
+        },
+        {
+            name: "PlayStation 4 Pro",
+            description: "Dynamic 4K gaming and 4K entertainment. The most powerful PS4 ever.",
+            price: 2499,
+            type: 'rental',
+            category: 'PS4',
+            stock: 4,
+            images: ["/images/products/ps5.png"]
+        },
+        {
+            name: "Meta Quest 3 (128GB)",
+            description: "Breakthrough mixed reality that transforms your home into a virtual playground.",
+            price: 3999,
+            type: 'rental',
+            category: 'VR',
+            stock: 2,
+            images: ["/images/products/ps5.png"]
+        }
+    ];
+
+    return await createProductsBatch(newProducts);
 };

@@ -15,6 +15,8 @@ import {
     ShieldCheck
 } from "lucide-react";
 import Link from "next/link";
+import { seedProducts } from "@/services/products";
+import { useState } from "react";
 
 const ADMIN_MODULES = [
     {
@@ -23,6 +25,13 @@ const ADMIN_MODULES = [
         icon: <Tag size={24} />,
         href: "/admin/buy",
         color: "bg-green-500/10 text-green-500 border-green-500/20"
+    },
+    {
+        title: "Rental Operations",
+        description: "Manage active rentals, deposits and returns.",
+        icon: <ShoppingBag size={24} />,
+        href: "/admin/rentals",
+        color: "bg-blue-500/10 text-blue-500 border-blue-500/20"
     },
     {
         title: "Appearance Editor",
@@ -42,7 +51,7 @@ const ADMIN_MODULES = [
         title: "Services Manager",
         description: "Update service offerings and pricing.",
         icon: <Wrench size={24} />,
-        href: "/admin/services", // Check if this exists
+        href: "/admin/services",
         color: "bg-orange-500/10 text-orange-500 border-orange-500/20"
     },
     {
@@ -51,8 +60,16 @@ const ADMIN_MODULES = [
         icon: <Users size={24} />,
         href: "/admin/users",
         color: "bg-teal-500/10 text-teal-500 border-teal-500/20"
+    },
+    {
+        title: "System Power Tools",
+        description: "Advanced bulk operations, system diagnostics, and utilities.",
+        icon: <ShieldCheck size={24} />,
+        href: "/admin/power-tools",
+        color: "bg-cyan-500/10 text-cyan-500 border-cyan-500/20"
     }
 ];
+
 
 export default function AdminDashboard() {
     return (
@@ -72,6 +89,22 @@ export default function AdminDashboard() {
                             System Status: <span className="text-green-500">Online</span>
                         </p>
                     </div>
+
+                    <button
+                        onClick={async () => {
+                            if (confirm("This will add the latest gaming gear to the platform. Proceed?")) {
+                                try {
+                                    await seedProducts();
+                                    alert("Mission Successful: New gear has been deployed to the field.");
+                                } catch (e) {
+                                    alert("Error: Database sync failed.");
+                                }
+                            }
+                        }}
+                        className="px-6 py-3 bg-white/5 border border-white/10 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-white/10 transition-all text-gray-400 hover:text-white"
+                    >
+                        Sync Gear Data
+                    </button>
                 </header>
 
                 {/* Grid */}

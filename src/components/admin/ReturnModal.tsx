@@ -12,14 +12,16 @@ interface ReturnModalProps {
 
 export function ReturnModal({ rental, onClose, onConfirm }: ReturnModalProps) {
     const today = new Date();
-    const dueDate = new Date(rental.end_date);
-    const daysOverdue = Math.max(0, differenceInDays(today, dueDate));
+    const dueDate = rental.end_date ? new Date(rental.end_date) : null;
+    const daysOverdue = (dueDate && !isNaN(dueDate.getTime()))
+        ? Math.max(0, differenceInDays(today, dueDate))
+        : 0;
 
     const [damageCharges, setDamageCharges] = useState(0);
     const [lateFees, setLateFees] = useState(daysOverdue * 100); // 100 per day default
     const [notes, setNotes] = useState("");
 
-    const totalToPay = damageCharges + lateFees;
+    const totalToPay = (Number(damageCharges) || 0) + (Number(lateFees) || 0);
 
     return (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">

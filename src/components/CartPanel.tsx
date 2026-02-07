@@ -1,11 +1,13 @@
 "use client";
 
 import { useCart } from "@/context/cart-context";
+import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, ShoppingBag, Trash2, Plus, Minus, ArrowRight, Loader2 } from "lucide-react";
+import { X, ShoppingBag, Trash2, Plus, Minus, ArrowRight, Loader2, Zap } from "lucide-react";
 import { useState, useEffect } from "react";
 import { handleCheckout } from "./CheckoutHandler";
 import { formatCurrency } from "@/utils/format";
+import { getSiteSettings } from "@/services/site-settings";
 
 declare global {
     interface Window {
@@ -15,10 +17,13 @@ declare global {
 
 export default function CartPanel() {
     const { cart, isCartOpen, setIsCartOpen, removeItem, updateQuantity, totalPrice, addItem } = useCart();
+    const pathname = usePathname();
     const [isLoading, setIsLoading] = useState(false);
     const [isScriptLoaded, setIsScriptLoaded] = useState(false);
 
+
     useEffect(() => {
+        if (pathname?.startsWith('/admin')) return;
         const script = document.createElement("script");
         script.src = "https://checkout.razorpay.com/v1/checkout.js";
         script.async = true;
@@ -72,6 +77,8 @@ export default function CartPanel() {
             setIsLoading(false);
         }
     };
+
+    if (pathname?.startsWith('/admin')) return null;
 
     return (
         <AnimatePresence>
@@ -231,11 +238,16 @@ export default function CartPanel() {
 
                                 <button
                                     onClick={onCheckout}
-                                    disabled={isLoading}
-                                    className="w-full relative group overflow-hidden bg-[#A855F7] text-white font-black uppercase tracking-[0.2em] py-5 rounded-xl shadow-[0_0_20px_rgba(168,85,247,0.3)] hover:shadow-[0_0_40px_rgba(168,85,247,0.5)] active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                                    disabled={isLoading || pathname?.startsWith('/admin') || getSiteSettings().holidayMode}
+                                    className="w-full relative group overflow-hidden bg-[#A855F7] text-white font-black uppercase tracking-[0.2em] py-5 rounded-xl shadow-[0_0_20px_rgba(168,85,247,0.3)] hover:shadow-[0_0_40px_rgba(168,85,247,0.5)] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:grayscale"
                                 >
                                     <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
-                                    {isLoading ? (
+                                    {getSiteSettings().holidayMode ? (
+                                        <>
+                                            <Zap size={20} className="text-orange-400" />
+                                            OPS PAUSED: HOLIDAY MODE
+                                        </>
+                                    ) : isLoading ? (
                                         <>
                                             <Loader2 size={20} className="animate-spin" />
                                             DEPLOYING...

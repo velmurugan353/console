@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { getTransactionById, Transaction } from "@/services/admin";
-import { format } from "date-fns";
-import { Loader2, Printer, ArrowLeft, Download, Share2, Building2, Globe, Mail, Phone } from "lucide-react";
+import { format, addDays } from "date-fns";
+import { Loader2, ArrowLeft, Printer } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
+import { numberToWords } from "@/utils/numberToWords";
 
 export default function InvoicePrintPage() {
     const { id } = useParams();
@@ -30,7 +31,7 @@ export default function InvoicePrintPage() {
     if (loading) {
         return (
             <div className="min-h-screen bg-[#050505] flex items-center justify-center">
-                <Loader2 className="animate-spin text-[#8B5CF6]" size={48} />
+                <Loader2 className="animate-spin text-[#A855F7]" size={48} />
             </div>
         );
     }
@@ -46,157 +47,164 @@ export default function InvoicePrintPage() {
         );
     }
 
-    return (
-        <div className="min-h-screen bg-[#1a1a1a] text-black font-sans p-8 md:p-12 print:p-0 print:bg-white flex justify-center">
+    const totalQty = invoice.items.reduce((sum, item) => sum + item.quantity, 0);
 
-            {/* Print Controls (Hidden when printing via CSS 'print:hidden') */}
+    return (
+        <div className="min-h-screen bg-[#1a1a1a] text-black font-sans p-4 md:p-8 print:p-0 print:bg-white flex flex-col items-center">
+
+            {/* Print Controls */}
             <div className="fixed top-0 left-0 right-0 p-4 bg-[#0a0a0a]/80 backdrop-blur-md border-b border-white/10 flex justify-between items-center z-50 print:hidden shadow-xl">
                 <div className="flex items-center gap-4">
                     <button onClick={() => router.back()} className="flex items-center gap-2 text-gray-400 hover:text-white font-bold transition-colors">
                         <ArrowLeft size={18} /> Back
                     </button>
                     <span className="text-gray-600">|</span>
-                    <span className="text-white font-mono text-sm">INVOICE #{invoice.id.slice(0, 8).toUpperCase()}</span>
+                    <span className="text-white font-mono text-sm uppercase">Invoice #{invoice.id.slice(0, 8)}</span>
                 </div>
 
                 <div className="flex gap-3">
                     <button
                         onClick={() => window.print()}
-                        className="bg-white text-black px-4 py-2 rounded-lg flex items-center gap-2 font-bold text-sm hover:bg-gray-200 transition-colors"
+                        className="bg-[#A855F7] text-white px-6 py-2 rounded-lg flex items-center gap-2 font-bold text-sm hover:bg-[#9333ea] transition-colors shadow-[0_0_20px_rgba(168,85,247,0.4)]"
                     >
                         <Printer size={16} /> Print / Save PDF
-                    </button>
-                    <button className="bg-[#06B6D4] text-black px-4 py-2 rounded-lg flex items-center gap-2 font-bold text-sm hover:bg-[#06B6D4]/80 transition-colors">
-                        <Share2 size={16} /> Email
                     </button>
                 </div>
             </div>
 
             {/* A4 Sheet Container */}
-            <div className="w-[210mm] min-h-[297mm] bg-white shadow-2xl print:shadow-none print:w-full print:absolute print:top-0 print:left-0 p-12 relative mt-16 print:mt-0 mx-auto">
+            <div className="w-[210mm] min-h-[297mm] bg-white shadow-2xl print:shadow-none print:w-full p-8 relative mt-16 print:mt-0 flex flex-col overflow-hidden">
 
-                {/* Brand Header */}
-                <div className="flex justify-between items-start border-b-2 border-black pb-8 mb-8">
-                    <div className="flex items-center gap-4">
-                        <div className="w-16 h-16 bg-black text-white flex items-center justify-center rounded-xl">
-                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                                <path d="M2 17L12 22L22 17" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                                <path d="M2 12L12 17L22 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                        </div>
-                        <div>
-                            <h1 className="text-3xl font-black uppercase tracking-tighter leading-none"><span className="text-black">Console</span> <span className="text-[#A855F7]">Zone</span></h1>
-                            <p className="text-sm font-bold text-gray-500 uppercase tracking-widest">Premium Gaming Rentals</p>
-                        </div>
+                {/* Bill of Supply Label */}
+                <div className="flex justify-between items-center mb-6">
+                    <span className="text-[10px] font-bold uppercase text-black">
+                        {(invoice.tax_amount ?? 0) > 0 ? 'TAX INVOICE' : 'BILL OF SUPPLY'}
+                    </span>
+                    <div className="border border-gray-400 px-4 py-1 text-[10px] font-bold text-gray-600 uppercase">
+                        {(invoice.tax_amount ?? 0) > 0 ? 'Original for Recipient' : 'Bill of Supply'}
                     </div>
-                    <div className="text-right">
-                        <h2 className="text-4xl font-black text-gray-200 uppercase tracking-tighter">INVOICE</h2>
-                        <p className="font-mono font-bold mt-1">#{invoice.id.slice(0, 8).toUpperCase()}</p>
+                    <div className="flex items-center gap-1 opacity-0">
+                        {/* Branding placeholder removed */}
                     </div>
                 </div>
 
-                {/* Company & Client Grid */}
-                <div className="grid grid-cols-2 gap-12 mb-12">
-                    <div className="space-y-4">
-                        <div className="text-xs font-black text-gray-400 uppercase tracking-widest mb-2 border-b border-gray-100 pb-1 w-fit">From</div>
-                        <div>
-                            <p className="font-bold text-lg"><span className="text-black">Console</span> <span className="text-[#A855F7]">Zone</span> India Pvt Ltd</p>
-                            <div className="text-gray-600 text-sm space-y-1 mt-2">
-                                <p className="flex items-center gap-2"><Building2 size={14} className="text-black" /> 123, Tech Plaza, Anna Nagar</p>
-                                <p className="pl-6">Chennai, Tamil Nadu - 600040</p>
-                                <p className="flex items-center gap-2"><Mail size={14} className="text-black" /> billing@consolezone.in</p>
-                                <p className="flex items-center gap-2"><Phone size={14} className="text-black" /> +91 98765 43210</p>
-                                <p className="flex items-center gap-2"><Globe size={14} className="text-black" /> consolezone.in</p>
-                            </div>
-                        </div>
-                        <div className="mt-4 pt-4 border-t border-gray-100 text-xs text-gray-500">
-                            <span className="font-bold text-black">GSTIN:</span> 33AAAAA0000A1Z5
-                        </div>
+                {/* Brand Header */}
+                <div className="flex gap-6 items-start mb-8">
+                    <div className="w-24 h-24 shrink-0">
+                        <img
+                            src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/uploaded_media_1770118895068-VfD2K7i7r1lI5yXh7Xh5Xh7Xh5Xh7.png"
+                            className="w-full h-full object-cover rounded-md"
+                            alt="Logo"
+                        />
                     </div>
-
-                    <div className="space-y-4">
-                        <div className="text-xs font-black text-gray-400 uppercase tracking-widest mb-2 border-b border-gray-100 pb-1 w-fit">Bill To</div>
-                        <div>
-                            <p className="font-bold text-lg">{invoice.customerName}</p>
-                            <div className="text-gray-600 text-sm space-y-1 mt-2">
-                                <p>{invoice.customerEmail}</p>
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4 mt-6 bg-gray-50 p-4 rounded-lg">
-                            <div>
-                                <p className="text-xs text-gray-500 uppercase font-bold">Issue Date</p>
-                                <p className="font-bold">{format(new Date(invoice.date), 'dd MMM yyyy')}</p>
-                            </div>
-                            <div>
-                                <p className="text-xs text-gray-500 uppercase font-bold">Total Amount</p>
-                                <p className="font-bold">₹{invoice.amount.toLocaleString()}</p>
-                            </div>
-                        </div>
+                    <div>
+                        <h1 className="text-4xl font-black text-[#A855F7] leading-tight tracking-tight uppercase">Console Zone</h1>
+                        <p className="text-[11px] font-bold text-black leading-relaxed max-w-lg mt-1">
+                            27/43 4th Street, GangaiAmman Nagar Hasthinapuram, Chromepet, Chennai - 600064., Tamil Nadu,
+                        </p>
+                        <p className="text-[11px] font-bold text-black mt-1">
+                            <span className="uppercase text-gray-500 mr-2">Mobile:</span> 8122841273
+                        </p>
+                        <p className="text-[11px] font-bold text-[#A855F7] mt-1">
+                            <span className="uppercase text-gray-500 mr-2">GSTIN:</span> 33ALZPC6240G1Z5
+                        </p>
                     </div>
+                </div>
+
+                {/* Gray Meta Bar */}
+                <div className="bg-[#f3f4f6] grid grid-cols-3 border-y border-gray-200 mb-6 py-3 px-6">
+                    <div>
+                        <span className="text-[11px] font-bold">Invoice No.:</span>
+                        <span className="text-[11px] font-bold ml-2">{invoice.id.slice(0, 8).toUpperCase()}</span>
+                    </div>
+                    <div className="text-center">
+                        <span className="text-[11px] font-bold">Invoice Date:</span>
+                        <span className="text-[11px] font-bold ml-2">{format(new Date(invoice.date), 'dd/MM/yyyy')}</span>
+                    </div>
+                    <div className="text-right">
+                        <span className="text-[11px] font-bold">Due Date:</span>
+                        <span className="text-[11px] font-bold ml-2">{format(addDays(new Date(invoice.date), 7), 'dd/MM/yyyy')}</span>
+                    </div>
+                </div>
+
+                {/* Bill To */}
+                <div className="mb-8">
+                    <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1">BILL TO</p>
+                    <p className="text-lg font-black uppercase text-black">{invoice.customerName}</p>
+                    <p className="text-[11px] font-bold text-black mt-1">
+                        <span className="text-gray-500 mr-2 uppercase">Mobile:</span> {invoice.customer_phone || 'N/A'}
+                    </p>
                 </div>
 
                 {/* Items Table */}
-                <table className="w-full mb-8">
-                    <thead className="bg-[#0a0a0a] text-white">
-                        <tr>
-                            <th className="p-4 text-left text-xs font-bold uppercase tracking-wider rounded-l-lg">Description</th>
-                            <th className="p-4 text-center text-xs font-bold uppercase tracking-wider">Qty</th>
-                            <th className="p-4 text-right text-xs font-bold uppercase tracking-wider">Unit Price</th>
-                            <th className="p-4 text-right text-xs font-bold uppercase tracking-wider rounded-r-lg">Amount</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                        {invoice.items.map((item, i) => (
-                            <tr key={i}>
-                                <td className="p-4 font-bold text-sm text-gray-800">
-                                    {item.name}
-                                </td>
-                                <td className="p-4 text-center text-sm font-mono text-gray-600">{item.quantity}</td>
-                                <td className="p-4 text-right text-sm font-mono text-gray-600">₹{item.price.toLocaleString()}</td>
-                                <td className="p-4 text-right text-sm font-mono font-bold text-black">₹{(item.price * item.quantity).toLocaleString()}</td>
+                <div className="flex-1">
+                    <table className="w-full border-collapse">
+                        <thead>
+                            <tr className="border-y-2 border-[#A855F7]">
+                                <th className="py-2 px-1 text-left text-[11px] font-black uppercase tracking-wider text-black w-2/3">ITEMS</th>
+                                <th className="py-2 px-1 text-center text-[11px] font-black uppercase tracking-wider text-black">RENT</th>
+                                <th className="py-2 px-1 text-center text-[11px] font-black uppercase tracking-wider text-black">QTY.</th>
+                                <th className="py-2 px-1 text-right text-[11px] font-black uppercase tracking-wider text-black">RATE</th>
+                                <th className="py-2 px-1 text-right text-[11px] font-black uppercase tracking-wider text-black">AMOUNT</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-
-                {/* Financials & Footer */}
-                <div className="flex justify-end mb-20">
-                    <div className="w-72 bg-gray-50 p-6 rounded-xl space-y-3">
-                        <div className="flex justify-between text-sm text-gray-600">
-                            <span>Subtotal</span>
-                            <span className="font-mono font-bold text-black">₹{Math.round(invoice.amount / 1.18).toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between text-sm text-gray-600">
-                            <span>CGST (9%)</span>
-                            <span className="font-mono font-bold text-black">₹{Math.round((invoice.amount / 1.18) * 0.09).toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between text-sm text-gray-600">
-                            <span>SGST (9%)</span>
-                            <span className="font-mono font-bold text-black">₹{Math.round((invoice.amount / 1.18) * 0.09).toLocaleString()}</span>
-                        </div>
-                        <div className="border-t border-gray-900 my-2"></div>
-                        <div className="flex justify-between text-lg font-black text-black items-center">
-                            <span>Total</span>
-                            <span className="font-mono">₹{invoice.amount.toLocaleString()}</span>
-                        </div>
-                    </div>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                            {invoice.items.map((item, i) => (
+                                <tr key={i}>
+                                    <td className="py-3 px-1">
+                                        <p className="text-[11px] font-black text-black uppercase">{item.name}</p>
+                                    </td>
+                                    <td className="py-3 px-1 text-center font-bold text-[10px] text-black italic">
+                                        {invoice.type === 'RENTAL' ? 'RENTAL DURATION / WARRANTY' : '8M SELLER WARRANTY'}
+                                    </td>
+                                    <td className="py-3 px-1 text-center font-bold text-[10px] text-black uppercase">{item.quantity} PCS</td>
+                                    <td className="py-3 px-1 text-right font-bold text-[10px] text-black">{item.price.toLocaleString()}</td>
+                                    <td className="py-3 px-1 text-right font-bold text-[10px] text-black">{(item.total || (item.price * item.quantity)).toLocaleString()}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                        <tfoot>
+                            <tr className="border-t-2 border-[#A855F7]">
+                                <td colSpan={2} className="py-3 px-1 text-[11px] font-black uppercase">SUB TOTAL</td>
+                                <td className="py-3 px-1 text-center font-black text-[11px]">{totalQty}</td>
+                                <td className="py-3 px-1 text-right"></td>
+                                <td className="py-3 px-1 text-right font-black text-[11px]">₹ {invoice.amount.toLocaleString()}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
                 </div>
 
-                {/* Terms Footer */}
-                <div className="absolute bottom-12 left-12 right-12 border-t-2 border-black pt-6 flex justify-between items-end">
-                    <div className="text-xs text-gray-500 max-w-sm">
-                        <p className="font-bold text-black mb-1 uppercase tracking-wider">Terms & Conditions</p>
-                        <p>1. Prices are inclusive of all taxes.</p>
-                        <p>2. Subject to Chennai Jurisdiction.</p>
-                        <p>3. This is a computer-generated invoice, no signature required.</p>
-                    </div>
-                    <div className="text-right">
-                        <div className="h-12 flex items-end justify-end mb-2">
-                            <span className="font-notes font-bold text-2xl text-gray-300 transform -rotate-12 translate-y-2">Authorized</span>
+                {/* Footer Section */}
+                <div className="mt-12 pt-6 border-t border-gray-100 grid grid-cols-2 gap-8">
+                    {/* Terms */}
+                    <div className="space-y-4">
+                        <p className="text-[11px] font-black uppercase text-black border-b border-[#A855F7] pb-1 w-fit">TERMS AND CONDITIONS</p>
+                        <div className="text-[10px] font-bold text-black leading-relaxed space-y-0.5">
+                            <p>1. ID AND LOCAL ADDRESS PROOF - MANDATORY</p>
+                            <p>2. RENTAL & DEPOSIT TO BE PAID FULLY WHILE HIRING.</p>
+                            <p>3. SECURITY DEPOSIT (REFUNDED ON SYSTEM RETURN)=2,000</p>
+                            <p>4. DON&#39;T REMOVE STICKER</p>
+                            <p>5. ANY FISICAL DAMAGES OR ANY WATER DAMAGES, THE BUYER IS RESPONSIBLE FOR THAT DAMAGES</p>
+                            <p>6. YOUR PERSONAL DETAILS AND PROOF ID IS SECURED FROM US</p>
                         </div>
-                        <p className="text-xs font-bold text-black uppercase tracking-widest">Authorized Signatory</p>
+                    </div>
+
+                    {/* Totals Breakdown */}
+                    <div className="flex flex-col items-end">
+                        <div className="w-full space-y-4">
+                            <div className="flex justify-between items-center border-b border-gray-100 pb-2">
+                                <span className="text-[11px] font-bold uppercase text-gray-500">Total Amount</span>
+                                <span className="text-sm font-black text-black">₹ {invoice.amount.toLocaleString()}</span>
+                            </div>
+                            <div className="flex justify-between items-center border-b border-gray-100 pb-2">
+                                <span className="text-[11px] font-bold uppercase text-gray-500">Received Amount</span>
+                                <span className="text-sm font-black text-black">₹ 0</span>
+                            </div>
+                            <div className="pt-2 text-right">
+                                <p className="text-[10px] font-black uppercase text-gray-400 mb-1">Total Amount (in words)</p>
+                                <p className="text-[11px] font-black text-black italic">{numberToWords(invoice.amount)}</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
